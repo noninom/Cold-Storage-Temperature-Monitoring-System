@@ -1,0 +1,37 @@
+{
+  "items": [
+    {
+      "id": 12,
+      "sensorId": "S-004",
+      "type": "SENSOR_OFFLINE",
+      "severity": "WARNING",
+      "status": "ACTIVE",
+      "message": "S-004: mất kết nối cảm biến",
+      "reason": null,
+      "value": null,
+      "threshold": null,
+      "raisedAt": "2026-12-21T08:12:42Z",
+      "acknowledgedAt": null,
+      "acknowledgedBy": null,
+      "resolvedAt": null
+    },
+    {
+      "id": 11,
+      "sensorId": "S-003",
+      "type": "HIGH_TEMP",
+      "severity": "CRITICAL",
+      "status": "ACTIVE",
+      "message": "S-003: -12.5°C vượt ngưỡng tối đa -15.0°C",
+      "reason": null,
+      "value": -12.5,
+      "threshold": -15.0,
+      "raisedAt": "2026-12-21T08:29:58Z",
+      "acknowledgedAt": null,
+      "acknowledgedBy": null,
+      "resolvedAt": null
+    }
+  ],
+  "page": 1,
+  "size": 50,
+  "total": 2
+}
