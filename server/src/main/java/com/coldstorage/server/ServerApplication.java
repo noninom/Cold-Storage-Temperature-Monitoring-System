@@ -4,14 +4,15 @@ import com.coldstorage.server.auth.AuthService;
 import com.coldstorage.server.auth.PasswordHasher;
 import com.coldstorage.server.auth.UserBootstrap;
 import com.coldstorage.server.config.DatabaseConfig;
-import com.coldstorage.server.repository.JdbcSensorRepository;
-import com.coldstorage.server.repository.SensorRepository;
 import com.coldstorage.server.repository.JdbcReadingRepository;
-import com.coldstorage.server.repository.ReadingRepository;
+import com.coldstorage.server.repository.JdbcSensorRepository;
 import com.coldstorage.server.repository.JdbcUserRepository;
+import com.coldstorage.server.repository.ReadingRepository;
+import com.coldstorage.server.repository.SensorRepository;
 import com.coldstorage.server.repository.UserRepository;
 import com.coldstorage.server.tcp.ReadingMessageHandler;
 import com.coldstorage.server.tcp.TcpServer;
+import com.coldstorage.server.tcp.ValidatedMessageHandler;
 import com.zaxxer.hikari.HikariDataSource;
 
 import java.io.IOException;
@@ -75,7 +76,7 @@ public final class ServerApplication {
             ReadingRepository readingRepository =
                 new JdbcReadingRepository(dataSource);
 
-            ReadingMessageHandler readingMessageHandler =
+            ValidatedMessageHandler messageHandler =
                 new ReadingMessageHandler(
                     readingRepository,
                     clock
@@ -88,7 +89,7 @@ public final class ServerApplication {
             TcpServer tcpServer = new TcpServer(
                 tcpPort,
                 sensorRepository,
-                readingMessageHandler,
+                messageHandler,
                 clock
             );
 
