@@ -92,9 +92,9 @@ Server đọc cấu hình từ **biến môi trường** (không tự đọc fil
 | `POSTGRES_DB` | `coldstorage` | Tên database |
 | `POSTGRES_USER` | `coldstorage` | User database |
 | `POSTGRES_PASSWORD` | (bắt buộc) | Mật khẩu database |
-| `ADMIN_USERNAME`, `ADMIN_PASSWORD` | xem `.env.example` | Tài khoản admin, tự tạo lúc khởi động nếu bảng `users` trống |
-| `VIEWER_USERNAME`, `VIEWER_PASSWORD` | xem `.env.example` | Tài khoản viewer (tùy chọn) |
-| `JWT_SECRET` | (bắt buộc) | Khóa ký JWT |
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD` | xem `.env.example` | Bắt buộc khi bảng `users` trống; mật khẩu lưu dưới dạng BCrypt hash |
+| `VIEWER_USERNAME`, `VIEWER_PASSWORD` | xem `.env.example` | Tài khoản viewer tùy chọn; phải cung cấp đồng thời cả hai biến |
+| `JWT_SECRET` | (bắt buộc) | Khóa ký JWT HS256, tối thiểu 32 byte; token hết hạn sau 8 giờ |
 
 ## Chạy demo trên nhiều máy
 
@@ -108,6 +108,7 @@ Server đọc cấu hình từ **biến môi trường** (không tự đọc fil
 ## Kiểm thử Authentication
 
 Khởi động PostgreSQL và thiết lập các biến môi trường database.
+Thiết lập thêm `JWT_SECRET` và thông tin admin nếu bảng `users` trống.
 
 Terminal 1 - Khởi động TCP Server:
 
@@ -133,6 +134,26 @@ mvn -pl server "-Dtest=ReadingPersistenceIntegrationTest" test
 ```
 
 Integration test tự tạo PostgreSQL riêng và được bỏ qua khi Docker không khả dụng.
+
+## Kiểm thử Auth người dùng
+
+- Server tạo admin khi khởi động nếu bảng `users` trống.
+- Tạo thêm viewer nếu cấu hình đầy đủ hai biến môi trường tương ứng.
+- Không tạo lại hoặc ghi đè tài khoản khi bảng `users` đã có dữ liệu.
+- JWT sử dụng HS256 và hết hạn sau 8 giờ.
+- Không lưu mật khẩu dạng plaintext hoặc log mật khẩu và JWT.
+
+Bật Docker Desktop để chạy đầy đủ unit test và integration test:
+
+```powershell
+mvn -B -ntp -pl server "-Dtest=PasswordHasherTest,AuthServiceTest,AuthIntegrationTest" test
+```
+
+Integration test sử dụng PostgreSQL 16 riêng thông qua Testcontainers
+và được bỏ qua khi Docker không khả dụng.
+
+Các lớp AuthService và UserRepository được cung cấp để tích hợp
+REST API và WebSocket trong các task liên quan.
 
 ## Quy trình làm việc
 
