@@ -3,33 +3,36 @@ package com.coldstorage.client.api;
 import com.coldstorage.client.model.*;
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
 /**
- * Hợp đồng dữ liệu của client, khớp 100% docs/API.md.
- * Hai bản triển khai: {@link FakeDashboardApi} (mặc định khi tick "Dùng dữ liệu giả")
- * và HttpDashboardApi (F5, nối server thật bằng REST + WebSocket).
+ * Hợp đồng dữ liệu bất đồng bộ của client, khớp 100% docs/API.md.
+ * Mọi phương thức trả CompletableFuture: FakeDashboardApi hoàn tất ngay,
+ * HttpDashboardApi dùng HttpClient.sendAsync. View luôn xử lý kết quả bằng
+ * thenAccept + Platform.runLater, không bao giờ join()/get() trên FX thread.
  */
 public interface DashboardApi extends AutoCloseable {
-    LoginResponse login(String username, String password);
+    CompletableFuture<LoginResponse> login(String username, String password);
 
-    User me();
+    CompletableFuture<User> me();
 
-    List<Sensor> sensors();
+    CompletableFuture<List<Sensor>> sensors();
 
-    Sensor sensor(String sensorId);
+    CompletableFuture<Sensor> sensor(String sensorId);
 
-    ReadingHistory readings(String sensorId, Instant from, Instant to, String interval);
+    CompletableFuture<ReadingHistory> readings(String sensorId, Instant from, Instant to, String interval);
 
-    ThresholdDetail threshold(String sensorId);
+    CompletableFuture<ThresholdDetail> threshold(String sensorId);
 
-    ThresholdDetail updateThreshold(String sensorId, UpdateThresholdRequest request);
+    CompletableFuture<ThresholdDetail> updateThreshold(String sensorId, UpdateThresholdRequest request);
 
-    Page<Alert> alerts(String status, String type, String sensorId, Instant from, Instant to, int page, int size);
+    CompletableFuture<Page<Alert>> alerts(String status, String type, String sensorId,
+                                         Instant from, Instant to, int page, int size);
 
-    Alert acknowledge(long alertId);
+    CompletableFuture<Alert> acknowledge(long alertId);
 
-    DashboardSummary summary();
+    CompletableFuture<DashboardSummary> summary();
 
     /** Đăng ký nghe sự kiện realtime: reading.new, sensor.status, alert.raised, alert.updated. */
     void setOnReadingNew(Consumer<RealtimeEvents.ReadingNew> handler);
