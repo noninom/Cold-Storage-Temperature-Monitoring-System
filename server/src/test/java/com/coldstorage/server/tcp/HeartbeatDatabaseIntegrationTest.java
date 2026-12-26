@@ -30,29 +30,53 @@ class HeartbeatDatabaseIntegrationTest {
         new PostgreSQLContainer("postgres:16");
 
     @Test
-    void marksSensorOfflineAfterSessionTimeout() throws Exception {
+    void marksSensorOfflineAfterSessionTimeout()
+        throws Exception {
+
         HikariConfig config = new HikariConfig();
+
         config.setJdbcUrl(POSTGRES.getJdbcUrl());
         config.setUsername(POSTGRES.getUsername());
         config.setPassword(POSTGRES.getPassword());
 
-        try (HikariDataSource dataSource = new HikariDataSource(config)) {
+        try (
+            HikariDataSource dataSource =
+                new HikariDataSource(config)
+        ) {
+
             Flyway.configure()
                 .dataSource(dataSource)
                 .locations("classpath:db/migration")
                 .load()
                 .migrate();
 
-            JdbcSensorRepository repository = new JdbcSensorRepository(dataSource);
+            JdbcSensorRepository repository =
+                new JdbcSensorRepository(dataSource);
+
             HeartbeatIntegrationTest.RecordingAlerts alerts =
                 new HeartbeatIntegrationTest.RecordingAlerts();
-            SessionRegistry registry = new SessionRegistry(repository, alerts);
 
-            Instant authAt = Instant.parse("2026-12-23T08:00:00Z");
-            Instant heartbeatAt = authAt.plusSeconds(10);
-            AtomicReference<Instant> now = new AtomicReference<>(authAt);
+            HeartbeatIntegrationTest.RecordingPublisher publisher =
+                new HeartbeatIntegrationTest.RecordingPublisher();
+
+            SessionRegistry registry =
+                new SessionRegistry(
+                    repository,
+                    alerts,
+                    publisher
+                );
+
+            Instant authAt =
+                Instant.parse("2026-12-23T08:00:00Z");
+
+            Instant heartbeatAt =
+                authAt.plusSeconds(10);
+
+            AtomicReference<Instant> now =
+                new AtomicReference<>(authAt);
 
             Clock clock = new Clock() {
+
                 @Override
                 public ZoneId getZone() {
                     return ZoneOffset.UTC;
@@ -60,9 +84,14 @@ class HeartbeatDatabaseIntegrationTest {
 
                 @Override
                 public Clock withZone(ZoneId zone) {
+
                     if (!ZoneOffset.UTC.equals(zone)) {
-                        throw new IllegalArgumentException("Test clock uses UTC");
+
+                        throw new IllegalArgumentException(
+                            "Test clock uses UTC"
+                        );
                     }
+
                     return this;
                 }
 
@@ -72,38 +101,113 @@ class HeartbeatDatabaseIntegrationTest {
                 }
             };
 
-            assertEquals(new SensorState("OFFLINE", null), readState(dataSource));
+            assertEquals(
+                new SensorState("OFFLINE", null),
+                readState(dataSource)
+            );
 
-            try (HeartbeatIntegrationTest.Peer peer =
-                     new HeartbeatIntegrationTest.Peer(
-                         repository, registry, clock,
-                         (sensorId, message) -> { },
-                         5000, 3000, 5000
-                     )) {
+            try (
+                HeartbeatIntegrationTest.Peer peer =
+                    new HeartbeatIntegrationTest.Peer(
+                        repository,
+                        registry,
+                        clock,
+                        (sensorId, message) -> { },
+                        5000,
+                        3000,
+                        5000
+                    )
+            ) {
 
                 peer.authenticate();
-                assertEquals(new SensorState("ONLINE", authAt),
-                    readState(dataSource));
+
+                assertEquals(
+                    new SensorState("ONLINE", authAt),
+                    readState(dataSource)
+                );
+
+                assertEquals(1, publisher.events.size());
+
+                publisher.assertStatus(
+                    0,
+                    "ONLINE",
+                    authAt
+                );
 
                 now.set(heartbeatAt);
-                peer.send("HEARTBEAT", "2", "{}");
-                HeartbeatIntegrationTest.assertAck(peer.read(), "2");
 
-                assertEquals(new SensorState("ONLINE", heartbeatAt),
-                    readState(dataSource));
+                peer.send("HEARTBEAT", "2", "{}");
+
+                HeartbeatIntegrationTest.assertAck(
+                    peer.read(),
+                    "2"
+                );
+
+                assertEquals(
+                    new SensorState("ONLINE", heartbeatAt),
+                    readState(dataSource)
+                );
+
+                assertEquals(1, publisher.events.size());
 
                 HeartbeatIntegrationTest.assertTimeout(peer);
+
                 peer.awaitClosed();
 
-                assertEquals(new SensorState("OFFLINE", heartbeatAt),
-                    readState(dataSource));
+                assertEquals(
+                    new SensorState("OFFLINE", heartbeatAt),
+                    readState(dataSource)
+                );
+
                 assertEquals(1, alerts.online.get());
                 assertEquals(1, alerts.offline.get());
+
+                assertEquals(2, publisher.events.size());
+
+                publisher.assertStatus(
+                    1,
+                    "OFFLINE",
+                    heartbeatAt
+                );
             }
+
+            assertTrue(
+                !repository.markOffline(
+                    HeartbeatIntegrationTest.SENSOR_ID
+                ).changed()
+            );
+
+            assertTrue(
+                repository.markOnline(
+                    HeartbeatIntegrationTest.SENSOR_ID,
+                    authAt
+                ).changed()
+            );
+
+            assertTrue(
+                !repository.markOnline(
+                    HeartbeatIntegrationTest.SENSOR_ID,
+                    heartbeatAt
+                ).changed()
+            );
+
+            assertEquals(
+                new SensorState("ONLINE", heartbeatAt),
+                readState(dataSource)
+            );
+
+            assertTrue(
+                repository.markOffline(
+                    HeartbeatIntegrationTest.SENSOR_ID
+                ).changed()
+            );
         }
     }
 
-    private SensorState readState(HikariDataSource dataSource) throws Exception {
+    private SensorState readState(
+        HikariDataSource dataSource
+    ) throws Exception {
+
         String sql = """
             SELECT status, last_seen_at
             FROM sensors
@@ -111,15 +215,27 @@ class HeartbeatDatabaseIntegrationTest {
             """;
 
         try (
-            Connection connection = dataSource.getConnection();
-            PreparedStatement statement = connection.prepareStatement(sql)
+            Connection connection =
+                dataSource.getConnection();
+
+            PreparedStatement statement =
+                connection.prepareStatement(sql)
         ) {
-            statement.setString(1, HeartbeatIntegrationTest.SENSOR_ID);
+
+            statement.setString(
+                1,
+                HeartbeatIntegrationTest.SENSOR_ID
+            );
 
             try (ResultSet result = statement.executeQuery()) {
+
                 assertTrue(result.next());
+
                 OffsetDateTime seen =
-                    result.getObject("last_seen_at", OffsetDateTime.class);
+                    result.getObject(
+                        "last_seen_at",
+                        OffsetDateTime.class
+                    );
 
                 SensorState state = new SensorState(
                     result.getString("status"),
@@ -127,11 +243,15 @@ class HeartbeatDatabaseIntegrationTest {
                 );
 
                 assertTrue(!result.next());
+
                 return state;
             }
         }
     }
 
-    private record SensorState(String status, Instant lastSeen) {
+    private record SensorState(
+        String status,
+        Instant lastSeen
+    ) {
     }
 }

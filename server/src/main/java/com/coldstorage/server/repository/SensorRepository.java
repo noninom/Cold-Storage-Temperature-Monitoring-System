@@ -3,20 +3,17 @@ package com.coldstorage.server.repository;
 import java.sql.SQLException;
 import java.time.Instant;
 
-public interface SensorRepository
-    extends SensorAuthenticator {
+public interface SensorRepository extends SensorAuthenticator {
 
-    void markOnline(
-        String sensorId,
-        Instant seenAt
-    ) throws SQLException;
+    record StatusUpdate(boolean changed, Instant lastSeenAt) {
+    }
 
-    void updateLastSeen(
-        String sensorId,
-        Instant seenAt
-    ) throws SQLException;
+    StatusUpdate markOnline(String sensorId, Instant seenAt)
+        throws SQLException;
 
-    void markOffline(
-        String sensorId
-    ) throws SQLException;
+    void updateLastSeen(String sensorId, Instant seenAt)
+        throws SQLException;
+
+    StatusUpdate markOffline(String sensorId)
+        throws SQLException;
 }

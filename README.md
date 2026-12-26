@@ -185,6 +185,16 @@ Giá trị timeout khi chạy server vẫn tuân theo PROTOCOL.md.
 Phần lưu và xử lý cảnh báo SENSOR_OFFLINE thực tế
 sẽ được triển khai trong task Alert Engine (T3).
 
+### Tich hop RealtimePublisher
+
+- Interface: com.coldstorage.server.realtime.RealtimePublisher.
+- Nhan publisher qua constructor cua TcpServer va SessionRegistry.
+- Phat sensor.status sau khi DB cap nhat trang thai thanh cong.
+- Payload gom sensorId, status va lastSeenAt.
+- Khong phat lap khi heartbeat hoac thay the phien trung.
+- NoOpRealtimePublisher duoc dung khi chua tich hop WebSocket.
+- REST, WebSocket va reading.new do Lead tich hop.
+
 ## Quy trình làm việc
 
 1. Nhận task trong Notion (chỉ nhận task có tên mình ở Assignee).

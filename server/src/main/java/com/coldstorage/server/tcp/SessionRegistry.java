@@ -2,6 +2,8 @@ package com.coldstorage.server.tcp;
 
 import com.coldstorage.server.alert.AlertService;
 import com.coldstorage.server.protocol.ProtocolMessage;
+import com.coldstorage.server.realtime.NoOpRealtimePublisher;
+import com.coldstorage.server.realtime.RealtimePublisher;
 import com.coldstorage.server.repository.SensorRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -10,6 +12,7 @@ import java.io.IOException;
 import java.net.Socket;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -28,14 +31,29 @@ public final class SessionRegistry {
 
     private final SensorRepository sensorRepository;
     private final AlertService alertService;
+    private final RealtimePublisher publisher;
 
     public SessionRegistry(
         SensorRepository sensorRepository,
         AlertService alertService
     ) {
 
+        this(
+            sensorRepository,
+            alertService,
+            new NoOpRealtimePublisher()
+        );
+    }
+
+    public SessionRegistry(
+        SensorRepository sensorRepository,
+        AlertService alertService,
+        RealtimePublisher publisher
+    ) {
+
         this.sensorRepository = sensorRepository;
         this.alertService = alertService;
+        this.publisher = publisher;
 
         for (int i = 0; i < locks.length; i++) {
             locks[i] = new Object();
@@ -50,10 +68,8 @@ public final class SessionRegistry {
 
         synchronized (lockFor(sensorId)) {
 
-            sensorRepository.markOnline(
-                sensorId,
-                seenAt
-            );
+            SensorRepository.StatusUpdate update =
+                sensorRepository.markOnline(sensorId, seenAt);
 
             Socket previous = sessions.put(
                 sensorId,
@@ -69,6 +85,8 @@ public final class SessionRegistry {
 
                 closeSocket(previous);
             }
+
+            publishStatus(sensorId, "ONLINE", update);
 
             try {
 
@@ -130,7 +148,10 @@ public final class SessionRegistry {
 
             try {
 
-                sensorRepository.markOffline(sensorId);
+                SensorRepository.StatusUpdate update =
+                    sensorRepository.markOffline(sensorId);
+
+                publishStatus(sensorId, "OFFLINE", update);
 
                 LOGGER.info(
                     "Sensor {} is OFFLINE",
@@ -175,6 +196,42 @@ public final class SessionRegistry {
         synchronized (lockFor(sensorId)) {
 
             return sessions.get(sensorId) == socket;
+        }
+    }
+
+    private void publishStatus(
+        String sensorId,
+        String status,
+        SensorRepository.StatusUpdate update
+    ) {
+
+        if (!update.changed()) {
+            return;
+        }
+
+        Map<String, Object> data = new LinkedHashMap<>();
+
+        data.put("sensorId", sensorId);
+        data.put("status", status);
+
+        data.put(
+            "lastSeenAt",
+            update.lastSeenAt() == null
+                ? null
+                : update.lastSeenAt().toString()
+        );
+
+        try {
+
+            publisher.publish("sensor.status", data);
+
+        } catch (RuntimeException e) {
+
+            LOGGER.error(
+                "Failed to publish sensor status for {}",
+                sensorId,
+                e
+            );
         }
     }
 

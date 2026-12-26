@@ -1,6 +1,8 @@
 package com.coldstorage.server.tcp;
 
 import com.coldstorage.server.alert.AlertService;
+import com.coldstorage.server.realtime.NoOpRealtimePublisher;
+import com.coldstorage.server.realtime.RealtimePublisher;
 import com.coldstorage.server.repository.SensorRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -52,15 +54,34 @@ public final class TcpServer {
         AlertService alertService
     ) {
 
+        this(
+            port,
+            sensorRepository,
+            validatedMessageHandler,
+            clock,
+            alertService,
+            new NoOpRealtimePublisher()
+        );
+    }
+
+    public TcpServer(
+        int port,
+        SensorRepository sensorRepository,
+        ValidatedMessageHandler validatedMessageHandler,
+        Clock clock,
+        AlertService alertService,
+        RealtimePublisher publisher
+    ) {
+
         this.port = port;
         this.sensorRepository = sensorRepository;
-        this.validatedMessageHandler =
-            validatedMessageHandler;
+        this.validatedMessageHandler = validatedMessageHandler;
         this.clock = clock;
 
         this.sessionRegistry = new SessionRegistry(
             sensorRepository,
-            alertService
+            alertService,
+            publisher
         );
     }
 
