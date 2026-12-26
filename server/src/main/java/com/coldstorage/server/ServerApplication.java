@@ -1,5 +1,8 @@
 package com.coldstorage.server;
 
+import com.coldstorage.server.alert.AlertService;
+import com.coldstorage.server.api.ApiConfig;
+import com.coldstorage.server.api.ApiServer;
 import com.coldstorage.server.auth.AuthService;
 import com.coldstorage.server.auth.PasswordHasher;
 import com.coldstorage.server.auth.UserBootstrap;
@@ -47,7 +50,6 @@ public final class ServerApplication {
             PasswordHasher passwordHasher =
                 new PasswordHasher();
 
-            // REST and WebSocket integration will reuse this service.
             AuthService authService =
                 AuthService.fromEnvironment(
                     userRepository,
@@ -80,10 +82,20 @@ public final class ServerApplication {
             ReadingRepository readingRepository =
                 new JdbcReadingRepository(dataSource);
 
+            ApiServer apiServer = new ApiServer(
+                ApiConfig.fromEnv(),
+                dataSource,
+                authService,
+                clock
+            );
+
+            apiServer.start();
+
             ValidatedMessageHandler messageHandler =
                 new ReadingMessageHandler(
                     readingRepository,
-                    clock
+                    clock,
+                    apiServer.events()
                 );
 
             int tcpPort = Integer.parseInt(
@@ -94,10 +106,19 @@ public final class ServerApplication {
                 tcpPort,
                 sensorRepository,
                 messageHandler,
-                clock
+                clock,
+                AlertService.noop(),
+                apiServer.events()
             );
 
-            tcpServer.start();
+            try {
+
+                tcpServer.start();
+
+            } finally {
+
+                apiServer.close();
+            }
         }
     }
 }

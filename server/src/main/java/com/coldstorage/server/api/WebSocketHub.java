@@ -1,5 +1,8 @@
 package com.coldstorage.server.api;
 
+import com.coldstorage.server.auth.AuthException;
+import com.coldstorage.server.auth.AuthService;
+import com.coldstorage.server.realtime.RealtimePublisher;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
@@ -12,7 +15,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
@@ -24,7 +26,7 @@ import org.slf4j.LoggerFactory;
  * WebSocket /ws?token=<jwt>. Mỗi client có hàng đợi gửi riêng và một thread ghi riêng,
  * nên {@link #publish} không bao giờ bị chặn bởi client chậm; client đầy hàng đợi sẽ bị ngắt.
  */
-public final class WebSocketHub implements EventPublisher {
+public final class WebSocketHub implements RealtimePublisher {
 
     private static final Logger LOG = LoggerFactory.getLogger(WebSocketHub.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -33,12 +35,12 @@ public final class WebSocketHub implements EventPublisher {
     static final int READ_TIMEOUT_MS = 90_000;
     static final int CLOSE_UNAUTHORIZED = 4401;
 
-    private final JwtCodec jwt;
+    private final AuthService auth;
     private final Clock clock;
     private final Set<Client> clients = ConcurrentHashMap.newKeySet();
 
-    public WebSocketHub(JwtCodec jwt, Clock clock) {
-        this.jwt = jwt;
+    public WebSocketHub(AuthService auth, Clock clock) {
+        this.auth = auth;
         this.clock = clock;
     }
 
@@ -47,7 +49,7 @@ public final class WebSocketHub implements EventPublisher {
     }
 
     @Override
-    public void publish(String event, Map<String, Object> data) {
+    public void publish(String event, Object data) {
         try {
             byte[] frame = WebSocketFrames.encode(WebSocketFrames.OP_TEXT, json(event, data));
             for (Client c : clients) {
@@ -64,7 +66,7 @@ public final class WebSocketHub implements EventPublisher {
         }
     }
 
-    private byte[] json(String event, Map<String, Object> data) {
+    private byte[] json(String event, Object data) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("event", event);
         m.put("ts", clock.instant().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString());
@@ -93,26 +95,31 @@ public final class WebSocketHub implements EventPublisher {
         out.write(handshake.getBytes(StandardCharsets.ISO_8859_1));
         out.flush();
 
-        Optional<AuthUser> user = jwt.verify(req.query("token"));
-        if (user.isEmpty()) {
-            out.write(WebSocketFrames.closeFrame(CLOSE_UNAUTHORIZED, "unauthorized"));
+        AuthUser user;
+        try {
+            user = RestController.toAuthUser(auth.verifyToken(req.query("token")));
+        } catch (AuthException e) {
+            boolean unauthorized = e.getStatusCode() == 401;
+            out.write(unauthorized
+                    ? WebSocketFrames.closeFrame(CLOSE_UNAUTHORIZED, "unauthorized")
+                    : WebSocketFrames.closeFrame(1011, "internal error"));
             out.flush();
             return;
         }
         socket.setSoTimeout(READ_TIMEOUT_MS);
         Client client = new Client(socket, out);
         clients.add(client);
-        Thread writer = new Thread(client::writeLoop, "ws-writer-" + user.get().username());
+        Thread writer = new Thread(client::writeLoop, "ws-writer-" + user.username());
         writer.setDaemon(true);
         writer.start();
-        LOG.info("WebSocket kết nối: user={} (tổng {})", user.get().username(), clients.size());
+        LOG.info("WebSocket kết nối: user={} (tổng {})", user.username(), clients.size());
         try {
             readLoop(client, in);
         } finally {
             clients.remove(client);
             client.enqueue(new Outgoing(new byte[0], true)); // đánh thức writer để thoát
             client.awaitWriter(); // để khung close kịp gửi đi trước khi socket bị đóng
-            LOG.info("WebSocket ngắt: user={} (còn {})", user.get().username(), clients.size());
+            LOG.info("WebSocket ngắt: user={} (còn {})", user.username(), clients.size());
         }
     }
 

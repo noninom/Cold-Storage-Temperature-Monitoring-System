@@ -1,5 +1,7 @@
 package com.coldstorage.server.api;
 
+import com.coldstorage.server.auth.AuthService;
+import com.coldstorage.server.realtime.RealtimePublisher;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.IOException;
@@ -31,9 +33,9 @@ import org.slf4j.LoggerFactory;
  *
  * <p>Cách dùng từ ServerApplication (sau khi Flyway chạy xong):
  * <pre>
- * ApiServer api = new ApiServer(ApiConfig.fromEnv(), dataSource, new BcryptPasswordVerifier(), Clock.systemUTC());
+ * ApiServer api = new ApiServer(ApiConfig.fromEnv(), dataSource, authService, Clock.systemUTC());
  * api.start();
- * EventPublisher events = api.events();   // đưa cho TCP/Alert để phát reading.new, sensor.status, alert.*
+ * RealtimePublisher events = api.events();   // đưa cho TCP/Alert để phát reading.new, sensor.status, alert.*
  * api.onThresholdChanged(sensorId -> thresholdCache.reload(sensorId));
  * </pre>
  */
@@ -52,12 +54,11 @@ public final class ApiServer implements AutoCloseable {
     private volatile boolean running;
     private final java.util.Set<Socket> open = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
-    public ApiServer(ApiConfig config, DataSource dataSource, PasswordVerifier passwords, Clock clock) {
+    public ApiServer(ApiConfig config, DataSource dataSource, AuthService auth, Clock clock) {
         this.config = config;
         this.repository = new ApiRepository(dataSource);
-        JwtCodec jwt = new JwtCodec(config.jwtSecret(), config.tokenTtl(), clock);
-        this.hub = new WebSocketHub(jwt, clock);
-        this.controller = new RestController(repository, jwt, passwords, hub, clock);
+        this.hub = new WebSocketHub(auth, clock);
+        this.controller = new RestController(repository, auth, hub, clock);
         AtomicInteger n = new AtomicInteger();
         this.pool = Executors.newCachedThreadPool(r -> {
             Thread t = new Thread(r, "api-conn-" + n.incrementAndGet());
@@ -67,7 +68,7 @@ public final class ApiServer implements AutoCloseable {
     }
 
     /** Cổng phát sự kiện realtime cho phần TCP/Alert của server. */
-    public EventPublisher events() {
+    public RealtimePublisher events() {
         return hub;
     }
 
