@@ -421,11 +421,6 @@ class ClientHandlerIntegrationTest {
         fail("Implement HIGH_TEMP resolution test");
     }
 
-    @Test
-    @Disabled("Vector 12 - Task Heartbeat timeout")
-    void marksSensorOfflineAfterSessionTimeout() {
-        fail("Implement heartbeat timeout and OFFLINE test");
-    }
 
     @Test
     @Disabled("Vector 12 - Task Alert engine")
