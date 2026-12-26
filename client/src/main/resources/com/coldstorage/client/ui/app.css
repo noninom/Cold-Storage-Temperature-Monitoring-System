@@ -1,0 +1,22 @@
+/* Palette theo Stitch project 128020179118999850: zinc #18181b / #27272a / #f4f4f5, trắng, bo góc */
+.root { -fx-font-family: "Segoe UI", sans-serif; -fx-background-color: #f4f4f5; }
+.screen { -fx-background-color: #f4f4f5; }
+.title { -fx-font-size: 28px; -fx-font-weight: bold; -fx-text-fill: #18181b; }
+.h1 { -fx-font-size: 20px; -fx-font-weight: bold; -fx-text-fill: #18181b; }
+.header { -fx-font-size: 15px; -fx-font-weight: bold; -fx-text-fill: #fafafa; }
+.card { -fx-background-color: white; -fx-background-radius: 12; -fx-border-color: #e4e4e7; -fx-border-radius: 12; }
+.button { -fx-background-color: white; -fx-background-radius: 8; -fx-border-color: #d4d4d8; -fx-border-radius: 8; -fx-padding: 8 16; }
+.button:hover { -fx-background-color: #f4f4f5; }
+.primary { -fx-background-color: #18181b; -fx-text-fill: white; -fx-border-color: #18181b; }
+.primary:hover { -fx-background-color: #27272a; }
+.text-field, .password-field, .combo-box { -fx-background-radius: 8; -fx-border-color: #d4d4d8; -fx-border-radius: 8; -fx-padding: 6 10; }
+.error { -fx-text-fill: #dc2626; }
+.ok { -fx-text-fill: #16a34a; -fx-font-weight: bold; }
+.bad { -fx-text-fill: #dc2626; -fx-font-weight: bold; }
+.muted { -fx-text-fill: #52525b; }
+.tab-pane .tab-header-area { -fx-background-color: #18181b; }
+.tab-pane .tab { -fx-background-color: #27272a; }
+.tab-pane .tab:selected { -fx-background-color: #f4f4f5; }
+.tab .tab-label { -fx-text-fill: #e4e4e7; }
+.tab:selected .tab-label { -fx-text-fill: #18181b; }
+.chart { -fx-background-color: white; -fx-background-radius: 12; }

@@ -15,7 +15,8 @@ Sensor Simulator --TCP:9000--> Server (ThreadPool) --> PostgreSQL
 docs/        Đặc tả (nguồn chuẩn): PROTOCOL.md, API.md, DB_SCHEMA.md, CONVENTIONS.md
 server/      TCP server, alert engine, REST/WebSocket, Flyway migration
 simulator/   Giả lập n cảm biến (TCP client)
-web/         Dashboard (HTML/JS + Chart.js), server phục vụ như file tĩnh
+client/      Desktop client JavaFX 21 (JDK 17) — REST + WebSocket theo docs/API.md
+web/         Dashboard tĩnh do server phục vụ (tham khảo)
 deploy/      docker-compose.yml, .env.example
 ```
 
@@ -66,7 +67,10 @@ mvn -q verify                  # ở thư mục gốc repo
 ```bash
 mvn -q -pl server exec:java
 mvn -q -pl simulator exec:java
+mvn -pl client javafx:run   # desktop client JavaFX, mặc định dùng dữ liệu giả
 ```
+
+Màn Login có ô nhập địa chỉ server `host:port` (mặc định `localhost:8080`, tự nhớ lần sau) để demo từ máy thứ hai qua LAN — bỏ tick "Dùng dữ liệu giả" khi nối server thật (F5).
 
 Lệnh chạy đầy đủ sẽ được cập nhật khi server và simulator có code.
 

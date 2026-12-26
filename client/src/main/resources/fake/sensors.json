@@ -1,0 +1,82 @@
+{
+  "items": [
+    {
+      "id": "S-001",
+      "name": "Kho đông A - Cảm biến 1",
+      "location": "Kho đông A, góc trái",
+      "status": "ONLINE",
+      "enabled": true,
+      "lastSeenAt": "2026-12-21T08:30:02Z",
+      "latestReading": {
+        "temperature": -18.4,
+        "humidity": 62.5,
+        "doorOpen": false,
+        "measuredAt": "2026-12-21T08:30:00Z"
+      },
+      "threshold": { "minTemp": -25.0, "maxTemp": -15.0, "breachCount": 2, "hysteresis": 0.5 },
+      "activeAlertCount": 0
+    },
+    {
+      "id": "S-002",
+      "name": "Kho đông A - Cảm biến 2",
+      "location": "Kho đông A, góc phải",
+      "status": "ONLINE",
+      "enabled": true,
+      "lastSeenAt": "2026-12-21T08:30:01Z",
+      "latestReading": {
+        "temperature": -19.1,
+        "humidity": 60.0,
+        "doorOpen": false,
+        "measuredAt": "2026-12-21T08:30:00Z"
+      },
+      "threshold": { "minTemp": -25.0, "maxTemp": -15.0, "breachCount": 2, "hysteresis": 0.5 },
+      "activeAlertCount": 0
+    },
+    {
+      "id": "S-003",
+      "name": "Kho đông B - Cảm biến 1",
+      "location": "Kho đông B, cửa ra vào",
+      "status": "ONLINE",
+      "enabled": true,
+      "lastSeenAt": "2026-12-21T08:30:02Z",
+      "latestReading": {
+        "temperature": -17.8,
+        "humidity": 64.3,
+        "doorOpen": false,
+        "measuredAt": "2026-12-21T08:30:00Z"
+      },
+      "threshold": { "minTemp": -25.0, "maxTemp": -15.0, "breachCount": 2, "hysteresis": 0.5 },
+      "activeAlertCount": 1
+    },
+    {
+      "id": "S-004",
+      "name": "Kho mát - Cảm biến 1",
+      "location": "Kho mát, giữa kho",
+      "status": "OFFLINE",
+      "enabled": true,
+      "lastSeenAt": "2026-12-21T08:12:40Z",
+      "latestReading": null,
+      "threshold": { "minTemp": 0.0, "maxTemp": 8.0, "breachCount": 2, "hysteresis": 0.5 },
+      "activeAlertCount": 1
+    },
+    {
+      "id": "S-005",
+      "name": "Kho mát - Cảm biến 2",
+      "location": "Kho mát, gần cửa",
+      "status": "ONLINE",
+      "enabled": true,
+      "lastSeenAt": "2026-12-21T08:30:02Z",
+      "latestReading": {
+        "temperature": 3.5,
+        "humidity": 68.0,
+        "doorOpen": true,
+        "measuredAt": "2026-12-21T08:30:00Z"
+      },
+      "threshold": { "minTemp": 0.0, "maxTemp": 8.0, "breachCount": 2, "hysteresis": 0.5 },
+      "activeAlertCount": 0
+    }
+  ],
+  "page": 1,
+  "size": 50,
+  "total": 5
+}

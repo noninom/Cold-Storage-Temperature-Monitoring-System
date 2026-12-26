@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Placeholder FXML: Login hiện dựng bằng code (ClientApplication.showLogin) để giữ ô địa chỉ server + nhớ địa chỉ. File này giữ tham chiếu cấu trúc cho F2/F7 khi chuyển sang FXML tách controller. -->
+<VBox xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1" spacing="10">
+  <children>
+    <Label text="Cold Storage Monitor" styleClass="title"/>
+    <Label text="Địa chỉ server (host:port)"/>
+    <TextField fx:id="serverField" promptText="localhost:8080"/>
+    <CheckBox fx:id="fakeBox" text="Dùng dữ liệu giả (không cần server)"/>
+    <Label text="Tài khoản"/>
+    <TextField fx:id="userField"/>
+    <Label text="Mật khẩu"/>
+    <PasswordField fx:id="passField"/>
+    <Label fx:id="errorLabel" styleClass="error"/>
+    <Button fx:id="loginButton" text="Đăng nhập" styleClass="primary"/>
+  </children>
+</VBox>
