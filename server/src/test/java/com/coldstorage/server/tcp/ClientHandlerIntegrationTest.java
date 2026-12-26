@@ -19,6 +19,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.time.Clock;
 import java.time.ZoneOffset;
+import java.sql.SQLException;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import com.coldstorage.server.protocol.ProtocolMessage;
 import java.util.concurrent.BlockingQueue;
@@ -204,6 +206,7 @@ class ClientHandlerIntegrationTest {
                 )
             );
 
+            assertAck(connection.read(), "2");
             connection.send("hello");
 
             assertError(
@@ -405,11 +408,6 @@ class ClientHandlerIntegrationTest {
         fail("Implement DATA_ANOMALY OUT_OF_RANGE test");
     }
 
-    @Test
-    @Disabled("Vector 9 - Task Luu readings vao Postgres")
-    void acknowledgesDuplicateReadingWithoutSavingAgain() {
-        fail("Implement duplicate reading test");
-    }
 
     @Test
     @Disabled("Vector 10 - Task Alert engine")
@@ -433,6 +431,96 @@ class ClientHandlerIntegrationTest {
     @Disabled("Vector 12 - Task Alert engine")
     void createsSensorOfflineAlert() {
         fail("Implement SENSOR_OFFLINE alert test");
+    }
+
+    @Test
+    void handlesDatabaseErrorWithoutClosingConnection()
+        throws Exception {
+
+        AtomicInteger writeAttempts = new AtomicInteger();
+
+        ReadingMessageHandler messageHandler =
+            new ReadingMessageHandler(
+                (
+                    sensorId,
+                    temperature,
+                    humidity,
+                    doorOpen,
+                    measuredAt,
+                    receivedAt
+                ) -> {
+
+                    if (writeAttempts.incrementAndGet() == 1) {
+                        throw new SQLException(
+                            "Simulated database failure"
+                        );
+                    }
+
+                    return true;
+                },
+                CLOCK
+            );
+
+        withConnection(messageHandler, connection -> {
+
+            authenticate(connection);
+
+            connection.send(
+                message(
+                    1,
+                    "SENSOR_DATA",
+                    "2",
+                    CLOCK.instant(),
+                    """
+                    {"temperature": -18.4}
+                    """
+                )
+            );
+
+            JsonNode response = connection.read();
+
+            assertError(
+                response,
+                "INTERNAL_ERROR",
+                false
+            );
+
+            assertEquals(
+                "2",
+                response.path("payload")
+                    .path("refId").asText()
+            );
+
+            // The connection must remain open after a DB error.
+            connection.send(
+                message(
+                    1,
+                    "SENSOR_DATA",
+                    "3",
+                    CLOCK.instant().plusSeconds(1),
+                    """
+                    {"temperature": -18.5}
+                    """
+                )
+            );
+
+            assertAck(connection.read(), "3");
+
+            // HEARTBEAT must be acknowledged without saving a reading.
+            connection.send(
+                message(
+                    1,
+                    "HEARTBEAT",
+                    "4",
+                    CLOCK.instant(),
+                    "{}"
+                )
+            );
+
+            assertAck(connection.read(), "4");
+
+            assertEquals(2, writeAttempts.get());
+        });
     }
 
     private void authenticate(TestConnection connection)
@@ -497,6 +585,27 @@ class ClientHandlerIntegrationTest {
 
         assertEquals(code, payload.path("code").asText());
         assertEquals(fatal, payload.path("fatal").asBoolean());
+    }
+
+    private void assertAck(
+        JsonNode response,
+        String refId
+    ) {
+        assertEquals(
+            "ACK",
+            response.path("type").asText()
+        );
+
+        assertEquals(
+            refId,
+            response.path("payload")
+                .path("refId").asText()
+        );
+
+        assertEquals(
+            CLOCK.instant().toString(),
+            response.path("ts").asText()
+        );
     }
 
     private void withConnection(ConnectionTest test)
@@ -651,6 +760,8 @@ class ClientHandlerIntegrationTest {
                     )
                 );
 
+
+                assertAck(connection.read(), "3");
                 ForwardedMessage received =
                     forwarded.poll(3, TimeUnit.SECONDS);
 
@@ -711,6 +822,7 @@ class ClientHandlerIntegrationTest {
                     )
                 );
 
+                assertAck(connection.read(), "3");
                 ForwardedMessage received =
                     forwarded.poll(3, TimeUnit.SECONDS);
 
