@@ -155,6 +155,46 @@ và được bỏ qua khi Docker không khả dụng.
 Các lớp AuthService và UserRepository được cung cấp để tích hợp
 REST API và WebSocket trong các task liên quan.
 
+## Kiểm thử Heartbeat và Session Timeout
+
+- Sensor phải gửi AUTH trong vòng 5 giây sau khi kết nối.
+- AUTH thành công cập nhật trạng thái ONLINE.
+- HEARTBEAT hoặc SENSOR_DATA hợp lệ cập nhật last_seen_at
+  và gia hạn phiên.
+- Session timeout sau 30 giây không nhận message hợp lệ.
+- Thời hạn nhận hoàn chỉnh một dòng message là 30 giây.
+- Khi trùng sensorId, phiên mới thay thế phiên cũ.
+- Khi timeout, server đóng socket, cập nhật OFFLINE
+  và gọi callback AlertService.
+
+Chạy kiểm thử TCP Heartbeat:
+
+```powershell
+mvn -B -ntp -pl server "-Dtest=HeartbeatIntegrationTest" test
+```
+
+Bật Docker Desktop để kiểm thử trạng thái sensor trên PostgreSQL:
+
+```powershell
+mvn -B -ntp -pl server "-Dtest=HeartbeatDatabaseIntegrationTest" test
+```
+
+Các test sử dụng timeout rút ngắn để giảm thời gian kiểm thử.
+Giá trị timeout khi chạy server vẫn tuân theo PROTOCOL.md.
+
+Phần lưu và xử lý cảnh báo SENSOR_OFFLINE thực tế
+sẽ được triển khai trong task Alert Engine (T3).
+
+### Tich hop RealtimePublisher
+
+- Interface: com.coldstorage.server.realtime.RealtimePublisher.
+- Nhan publisher qua constructor cua TcpServer va SessionRegistry.
+- Phat sensor.status sau khi DB cap nhat trang thai thanh cong.
+- Payload gom sensorId, status va lastSeenAt.
+- Khong phat lap khi heartbeat hoac thay the phien trung.
+- NoOpRealtimePublisher duoc dung khi chua tich hop WebSocket.
+- REST, WebSocket va reading.new do Lead tich hop.
+
 ## Quy trình làm việc
 
 1. Nhận task trong Notion (chỉ nhận task có tên mình ở Assignee).
