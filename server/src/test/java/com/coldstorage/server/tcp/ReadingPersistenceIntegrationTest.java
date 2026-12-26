@@ -32,6 +32,10 @@ import java.time.ZoneOffset;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -80,6 +84,147 @@ class ReadingPersistenceIntegrationTest {
             dataSource.close();
         }
     }
+
+    @Test
+    void createsRequiredTablesAndSeedsFiveSensors()
+        throws Exception {
+
+        Set<String> tables = new HashSet<>();
+
+        String tableSql = """
+        SELECT table_name
+        FROM information_schema.tables
+        WHERE table_schema = 'public'
+            AND table_type = 'BASE TABLE'
+        """;
+
+        try (
+            Connection connection = dataSource.getConnection();
+
+            PreparedStatement statement =
+                connection.prepareStatement(tableSql);
+
+            ResultSet result = statement.executeQuery()
+        ) {
+
+            while (result.next()) {
+                tables.add(result.getString("table_name"));
+            }
+        }
+
+        Set<String> expectedTables = Set.of(
+            "users",
+            "sensors",
+            "thresholds",
+            "readings",
+            "alerts"
+        );
+
+        assertTrue(
+            tables.containsAll(expectedTables),
+            "Flyway must create all required tables"
+        );
+
+        List<String> sensorIds = new ArrayList<>();
+
+        String sensorSql = """
+        SELECT id
+        FROM sensors
+        ORDER BY id
+        """;
+
+        try (
+            Connection connection = dataSource.getConnection();
+
+            PreparedStatement statement =
+                connection.prepareStatement(sensorSql);
+
+            ResultSet result = statement.executeQuery()
+        ) {
+
+            while (result.next()) {
+                sensorIds.add(result.getString("id"));
+            }
+        }
+
+        assertEquals(
+            List.of(
+                "S-001",
+                "S-002",
+                "S-003",
+                "S-004",
+                "S-005"
+            ),
+            sensorIds
+        );
+    }
+    @Test
+    void authenticatesSensorWithCorrectToken()
+        throws Exception {
+
+        JdbcSensorRepository repository =
+            new JdbcSensorRepository(dataSource);
+
+        assertTrue(
+            repository.authenticate(
+                "S-001",
+                "demo-token-s001"
+            )
+        );
+    }
+
+    @Test
+    void rejectsSensorWithIncorrectToken()
+        throws Exception {
+
+        JdbcSensorRepository repository =
+            new JdbcSensorRepository(dataSource);
+
+        assertFalse(
+            repository.authenticate(
+                "S-001",
+                "wrong-token"
+            )
+        );
+    }
+
+    @Test
+    void rejectsUnknownSensor()
+        throws Exception {
+
+        JdbcSensorRepository repository =
+            new JdbcSensorRepository(dataSource);
+
+        assertFalse(
+            repository.authenticate(
+                "S-999",
+                "test-token"
+            )
+        );
+    }
+
+    @Test
+    void rejectsDisabledSensor()
+        throws Exception {
+
+        JdbcSensorRepository repository =
+            new JdbcSensorRepository(dataSource);
+
+        try {
+            setSensorEnabled("S-005", false);
+
+            assertFalse(
+                repository.authenticate(
+                    "S-005",
+                    "demo-token-s005"
+                )
+            );
+
+        } finally {
+            setSensorEnabled("S-005", true);
+        }
+    }
+
 
     @Test
     void savesValidReadingAndAcknowledges() throws Exception {
@@ -190,6 +335,31 @@ class ReadingPersistenceIntegrationTest {
                 false
             );
         });
+    }
+
+    private void setSensorEnabled(
+        String sensorId,
+        boolean enabled
+    ) throws Exception {
+
+        String sql = """
+        UPDATE sensors
+        SET enabled = ?
+        WHERE id = ?
+        """;
+
+        try (
+            Connection connection = dataSource.getConnection();
+
+            PreparedStatement statement =
+                connection.prepareStatement(sql)
+        ) {
+
+            statement.setBoolean(1, enabled);
+            statement.setString(2, sensorId);
+
+            assertEquals(1, statement.executeUpdate());
+        }
     }
 
     private void assertReading(
