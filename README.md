@@ -195,6 +195,49 @@ sẽ được triển khai trong task Alert Engine (T3).
 - NoOpRealtimePublisher duoc dung khi chua tich hop WebSocket.
 - REST, WebSocket va reading.new do Lead tich hop.
 
+## Kiểm thử Alert Engine (T3)
+
+Alert Engine đánh giá nhiệt độ theo ngưỡng riêng của từng sensor.
+
+- HIGH_TEMP: nhiệt độ vượt ngưỡng tối đa đủ số lần liên tiếp.
+- LOW_TEMP: nhiệt độ thấp hơn ngưỡng tối thiểu đủ số lần liên tiếp.
+- WARNING khi mức vượt ngưỡng dưới 5°C; CRITICAL khi từ 5°C trở lên.
+- Tự resolve cảnh báo khi nhiệt độ phục hồi theo hysteresis.
+- SENSOR_OFFLINE được sinh khi phiên hết hạn và tự resolve khi AUTH thành công trở lại.
+- Chỉ đánh giá ngưỡng đối với reading mới lưu và có timestamp trong 60 giây gần nhất.
+- Reset bộ đếm khi sensor offline hoặc cấu hình ngưỡng thay đổi.
+- Bỏ qua SQLSTATE 23505 khi đã có cảnh báo mở cùng loại.
+- Giữ nguyên thông tin acknowledge khi cảnh báo tự resolve.
+
+### Tích hợp realtime
+
+- AlertEngine triển khai AlertService và ThresholdChangeListener.
+- AlertEngine nhận RealtimePublisher qua constructor.
+- Phát alert.raised khi tạo cảnh báo mới.
+- Phát alert.updated khi cảnh báo tự resolve.
+- Payload sử dụng định dạng đối tượng cảnh báo trong docs/API.md.
+- REST gọi callback làm mới cache sau khi cập nhật ngưỡng thành công.
+- Sử dụng REST/WebSocket do Lead triển khai, không tạo WebSocket riêng.
+- Không thay đổi database schema hoặc TCP protocol.
+
+### Chạy kiểm thử T3
+
+Bật Docker Desktop để chạy đầy đủ integration test:
+
+```powershell
+mvn -B -ntp -pl server "-Dtest=AlertEngineTest,AlertEngineIntegrationTest,AlertRealtimeIntegrationTest" test
+```
+
+Các nhóm kiểm thử:
+
+- AlertEngineTest: 15 unit test.
+- AlertEngineIntegrationTest: 7 integration test trên PostgreSQL 16.
+- AlertRealtimeIntegrationTest: 2 integration test cho HTTP PUT và WebSocket.
+
+Test vector 10, 11 và phần cảnh báo của vector 12 đã được triển khai.
+Integration test tự tạo database riêng bằng Testcontainers.
+Test timeout sử dụng thời gian rút ngắn; timeout production vẫn là 30 giây.
+
 ## Quy trình làm việc
 
 1. Nhận task trong Notion (chỉ nhận task có tên mình ở Assignee).

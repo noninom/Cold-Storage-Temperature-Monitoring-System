@@ -146,6 +146,10 @@ public final class SessionRegistry {
 
             sessions.remove(sensorId);
 
+            // Reset consecutive violation counters
+            // whenever the current session disconnects.
+            alertService.resetSensor(sensorId);
+
             try {
 
                 SensorRepository.StatusUpdate update =
@@ -165,8 +169,12 @@ public final class SessionRegistry {
                     sensorId,
                     e
                 );
+
+                return;
             }
 
+            // Raise SENSOR_OFFLINE only after the database
+            // status update succeeds and the session expires.
             if (timedOut) {
 
                 try {

@@ -1,5 +1,6 @@
 package com.coldstorage.server.alert;
 
+import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.time.Instant;
 
@@ -15,6 +16,19 @@ public interface AlertService {
         Instant occurredAt
     ) throws SQLException;
 
+    default void onReading(
+        String sensorId,
+        BigDecimal temperature,
+        Instant measuredAt,
+        Instant receivedAt
+    ) throws SQLException {
+        // Optional reading evaluation.
+    }
+
+    default void resetSensor(String sensorId) {
+        // Optional state reset.
+    }
+
     static AlertService noop() {
 
         return new AlertService() {
@@ -24,7 +38,7 @@ public interface AlertService {
                 String sensorId,
                 Instant occurredAt
             ) {
-                // Implementation will be provided in T3.
+                // No alert processing.
             }
 
             @Override
@@ -32,7 +46,7 @@ public interface AlertService {
                 String sensorId,
                 Instant occurredAt
             ) {
-                // Implementation will be provided in T3.
+                // No alert processing.
             }
         };
     }
