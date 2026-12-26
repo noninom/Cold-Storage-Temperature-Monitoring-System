@@ -3,9 +3,11 @@ package com.coldstorage.server;
 import com.coldstorage.server.alert.AlertEngine;
 import com.coldstorage.server.api.ApiConfig;
 import com.coldstorage.server.api.ApiServer;
-import com.coldstorage.server.realtime.RealtimePublisher;
+import com.coldstorage.server.auth.AuthService;
+import com.coldstorage.server.auth.PasswordHasher;
 import com.coldstorage.server.repository.JdbcAlertRepository;
 import com.coldstorage.server.repository.JdbcThresholdRepository;
+import com.coldstorage.server.repository.JdbcUserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zaxxer.hikari.HikariConfig;
@@ -28,6 +30,7 @@ import java.net.http.HttpResponse;
 import java.net.http.WebSocket;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.time.Clock;
 import java.time.Duration;
@@ -53,6 +56,15 @@ class AlertRealtimeIntegrationTest {
 
     private static final String SENSOR_ID = "S-001";
 
+    private static final String ADMIN_USERNAME =
+        "t3-realtime-admin";
+
+    private static final String ADMIN_PASSWORD =
+        "test-password";
+
+    private static final String JWT_SECRET =
+        "test-secret-for-t3-realtime-123456";
+
     private static final ObjectMapper MAPPER =
         new ObjectMapper();
 
@@ -65,13 +77,9 @@ class AlertRealtimeIntegrationTest {
     private static HikariDataSource dataSource;
 
     private ApiServer api;
-
     private AlertEngine engine;
-
     private HttpClient http;
-
     private String baseUrl;
-
     private Instant readingTime;
 
     @BeforeAll
@@ -102,6 +110,8 @@ class AlertRealtimeIntegrationTest {
 
     @BeforeEach
     void setUp() throws Exception {
+
+        PasswordHasher hasher = new PasswordHasher();
 
         try (
             Connection connection =
@@ -138,46 +148,60 @@ class AlertRealtimeIntegrationTest {
                 """
             );
 
-            statement.executeUpdate(
-                """
+            String userSql = """
                 INSERT INTO users (
                     username,
                     password_hash,
                     role
                 )
-                VALUES (
-                    't3-realtime-admin',
-                    'plain:test-password',
-                    'ADMIN'
-                )
-                """
-            );
+                VALUES (?, ?, 'ADMIN')
+                """;
+
+            try (
+                PreparedStatement userStatement =
+                    connection.prepareStatement(userSql)
+            ) {
+
+                userStatement.setString(
+                    1,
+                    ADMIN_USERNAME
+                );
+
+                userStatement.setString(
+                    2,
+                    hasher.hash(ADMIN_PASSWORD)
+                );
+
+                assertEquals(
+                    1,
+                    userStatement.executeUpdate()
+                );
+            }
         }
+
+        AuthService authService = new AuthService(
+            new JdbcUserRepository(dataSource),
+            hasher,
+            JWT_SECRET,
+            CLOCK
+        );
 
         ApiConfig config = new ApiConfig(
             0,
-            "127.0.0.1",
-            "test-secret-for-t3-realtime-123456",
-            ApiConfig.DEFAULT_TTL
+            "127.0.0.1"
         );
 
         api = new ApiServer(
             config,
             dataSource,
-            (plain, hash) -> hash.equals("plain:" + plain),
+            authService,
             CLOCK
         );
-
-        RealtimePublisher publisher =
-            (event, data) -> api.events().publish(
-                event,
-                ServerApplication.toEventPayload(data)
-            );
 
         engine = new AlertEngine(
             new JdbcThresholdRepository(dataSource),
             new JdbcAlertRepository(dataSource),
-            publisher
+            api.events()
         );
 
         api.onThresholdChanged(
@@ -217,7 +241,6 @@ class AlertRealtimeIntegrationTest {
 
             awaitWebSocketClient();
 
-            // First violation under the old threshold.
             reading("-12.5");
 
             assertEquals(0, alertCount(token));
@@ -236,28 +259,24 @@ class AlertRealtimeIntegrationTest {
                 """
             );
 
-            assertEquals(
-                200,
-                updated.status()
-            );
+            assertEquals(200, updated.status());
 
             assertEquals(
                 -10.0,
-                updated.body().path("maxTemp").asDouble(),
+                updated.body()
+                    .path("maxTemp")
+                    .asDouble(),
                 0.0001
             );
 
-            // The same temperature is now within range.
             reading("-12.5");
 
             assertEquals(0, alertCount(token));
 
-            // First violation of the new threshold.
             reading("-8");
 
             assertEquals(0, alertCount(token));
 
-            // Second violation raises an alert.
             reading("-8");
 
             JsonNode raised = receive(probe);
@@ -268,7 +287,9 @@ class AlertRealtimeIntegrationTest {
             );
 
             assertTrue(
-                raised.path("ts").asText().endsWith("Z")
+                raised.path("ts")
+                    .asText()
+                    .endsWith("Z")
             );
 
             assertEquals(
@@ -337,7 +358,6 @@ class AlertRealtimeIntegrationTest {
                 )
             );
 
-            // Recovery threshold: -10 - 0.5 = -10.5.
             reading("-10.5");
 
             JsonNode resolved = receive(probe);
@@ -359,7 +379,8 @@ class AlertRealtimeIntegrationTest {
 
             assertTrue(
                 resolved.at("/data/resolvedAt")
-                    .asText().endsWith("Z")
+                    .asText()
+                    .endsWith("Z")
             );
 
             Response storedResolved = request(
@@ -411,18 +432,15 @@ class AlertRealtimeIntegrationTest {
             """
         );
 
-        assertEquals(
-            400,
-            rejected.status()
-        );
+        assertEquals(400, rejected.status());
 
         assertEquals(
             "VALIDATION_ERROR",
             rejected.body()
-                .at("/error/code").asText()
+                .at("/error/code")
+                .asText()
         );
 
-        // The original threshold and counter must remain.
         reading("-12.5");
 
         assertEquals(1, alertCount(token));
@@ -477,10 +495,7 @@ class AlertRealtimeIntegrationTest {
             null
         );
 
-        assertEquals(
-            200,
-            response.status()
-        );
+        assertEquals(200, response.status());
 
         return response.body()
             .path("total")
@@ -501,10 +516,7 @@ class AlertRealtimeIntegrationTest {
             """
         );
 
-        assertEquals(
-            200,
-            response.status()
-        );
+        assertEquals(200, response.status());
 
         String token = response.body()
             .path("token")

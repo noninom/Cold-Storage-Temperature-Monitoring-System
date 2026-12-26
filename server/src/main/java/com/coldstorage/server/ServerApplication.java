@@ -3,7 +3,6 @@ package com.coldstorage.server;
 import com.coldstorage.server.alert.AlertEngine;
 import com.coldstorage.server.api.ApiConfig;
 import com.coldstorage.server.api.ApiServer;
-import com.coldstorage.server.api.BcryptPasswordVerifier;
 import com.coldstorage.server.auth.AuthService;
 import com.coldstorage.server.auth.PasswordHasher;
 import com.coldstorage.server.auth.UserBootstrap;
@@ -27,7 +26,6 @@ import com.zaxxer.hikari.HikariDataSource;
 import java.io.IOException;
 import java.sql.SQLException;
 import java.time.Clock;
-import java.util.LinkedHashMap;
 import java.util.Map;
 
 public final class ServerApplication {
@@ -96,19 +94,16 @@ public final class ServerApplication {
                 new JdbcAlertRepository(dataSource);
 
             try (
-                ApiServer api = new ApiServer(
+                ApiServer apiServer = new ApiServer(
                     ApiConfig.fromEnv(),
                     dataSource,
-                    new BcryptPasswordVerifier(),
+                    authService,
                     clock
                 )
             ) {
 
                 RealtimePublisher publisher =
-                    (event, data) -> api.events().publish(
-                        event,
-                        toEventPayload(data)
-                    );
+                    apiServer.events();
 
                 AlertEngine alertEngine =
                     new AlertEngine(
@@ -117,7 +112,7 @@ public final class ServerApplication {
                         publisher
                     );
 
-                api.onThresholdChanged(
+                apiServer.onThresholdChanged(
                     alertEngine::onThresholdChanged
                 );
 
@@ -125,7 +120,8 @@ public final class ServerApplication {
                     new ReadingMessageHandler(
                         readingRepository,
                         clock,
-                        alertEngine
+                        alertEngine,
+                        publisher
                     );
 
                 int tcpPort = Integer.parseInt(
@@ -144,39 +140,10 @@ public final class ServerApplication {
                     publisher
                 );
 
-                api.start();
+                apiServer.start();
 
                 tcpServer.start();
             }
         }
-    }
-
-    static Map<String, Object> toEventPayload(
-        Object data
-    ) {
-
-        if (!(data instanceof Map<?, ?> source)) {
-
-            throw new IllegalArgumentException(
-                "Realtime event payload must be a Map"
-            );
-        }
-
-        Map<String, Object> payload =
-            new LinkedHashMap<>();
-
-        for (Map.Entry<?, ?> entry : source.entrySet()) {
-
-            if (!(entry.getKey() instanceof String key)) {
-
-                throw new IllegalArgumentException(
-                    "Realtime event payload keys must be strings"
-                );
-            }
-
-            payload.put(key, entry.getValue());
-        }
-
-        return payload;
     }
 }

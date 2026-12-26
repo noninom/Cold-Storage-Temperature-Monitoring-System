@@ -14,6 +14,10 @@ public final class ApiException extends RuntimeException {
         this.code = code;
     }
 
+    public static ApiException fromAuth(com.coldstorage.server.auth.AuthException e) {
+        return new ApiException(e.getStatusCode(), e.getCode(), e.getMessage());
+    }
+
     public static ApiException validation(String message) {
         return new ApiException(400, "VALIDATION_ERROR", message);
     }

@@ -51,3 +51,7 @@
 .combo-box-popup .list-view { -fx-background-radius: 8; }
 .detail-text { -fx-text-fill: #27272a; -fx-line-spacing: 4px; }
 .text-field:disabled, .combo-box:disabled { -fx-opacity: 0.7; -fx-background-color: #f4f4f5; }
+
+.badge-normal { -fx-background-color: #16a34a; -fx-text-fill: white; -fx-padding: 2 8; -fx-background-radius: 6; -fx-font-size: 11px; -fx-font-weight: bold; }
+.threshold-min { -fx-stroke: #f59e0b; -fx-stroke-width: 1.5px; -fx-stroke-dash-array: 6 4; }
+.threshold-max { -fx-stroke: #dc2626; -fx-stroke-width: 1.5px; -fx-stroke-dash-array: 6 4; }

@@ -97,8 +97,17 @@ public final class ClientApplication extends Application {
 
         ToggleGroup nav = new ToggleGroup();
         java.util.function.Consumer<Node> show = node -> {
+            if (activeScreen[0] == node && content.getChildren().contains(node)) {
+                return;
+            }
             activeScreen[0] = node;
+            node.setOpacity(0);
             content.getChildren().setAll(node);
+            javafx.animation.FadeTransition fade = new javafx.animation.FadeTransition(
+                javafx.util.Duration.millis(180), node);
+            fade.setFromValue(0);
+            fade.setToValue(1);
+            fade.play();
             if (node == dashboard.getRoot()) dashboard.refresh();
             else if (node == detail.getRoot()) detail.load();
             else if (node == history.getRoot()) history.load();
@@ -163,7 +172,10 @@ public final class ClientApplication extends Application {
         applyCss(scene);
         stage.setScene(scene);
 
-        api.setOnReadingNew(ev -> Platform.runLater(() -> dashboard.onReading(ev)));
+        api.setOnReadingNew(ev -> Platform.runLater(() -> {
+            dashboard.onReading(ev);
+            detail.onRealtimeReading(ev);
+        }));
         api.setOnSensorStatus(ev -> Platform.runLater(dashboard::refresh));
         api.setOnAlertRaised(a -> Platform.runLater(() -> {
             dashboard.refresh();

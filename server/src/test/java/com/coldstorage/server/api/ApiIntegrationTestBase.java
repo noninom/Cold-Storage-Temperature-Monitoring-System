@@ -6,6 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.coldstorage.server.auth.AuthService;
+import com.coldstorage.server.auth.PasswordHasher;
+import com.coldstorage.server.repository.JdbcUserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.Socket;
@@ -53,6 +56,7 @@ abstract class ApiIntegrationTestBase {
     @BeforeEach
     void start() throws Exception {
         ds = dataSource();
+        PasswordHasher hasher = new PasswordHasher();
         try (Connection c = ds.getConnection(); Statement st = c.createStatement()) {
             st.execute("DELETE FROM alerts");
             st.execute("DELETE FROM readings");
@@ -64,10 +68,12 @@ abstract class ApiIntegrationTestBase {
             st.execute("INSERT INTO thresholds (sensor_id, min_temp, max_temp) VALUES "
                     + "('S-001',-25,-15),('S-002',-25,-15),('S-003',-25,-15),('S-004',0,8),('S-005',0,8)");
             st.execute("INSERT INTO users (username, password_hash, role) VALUES "
-                    + "('admin', 'plain:admin123', 'ADMIN'), ('viewer', 'plain:viewer123', 'VIEWER')");
+                    + "('admin', '" + hasher.hash("admin123") + "', 'ADMIN'), "
+                    + "('viewer', '" + hasher.hash("viewer123") + "', 'VIEWER')");
         }
-        ApiConfig cfg = new ApiConfig(0, "127.0.0.1", "test-secret-test-secret-123456", ApiConfig.DEFAULT_TTL);
-        api = new ApiServer(cfg, ds, (plain, hash) -> hash.equals("plain:" + plain), Clock.systemUTC());
+        AuthService auth = new AuthService(new JdbcUserRepository(ds), hasher,
+                "test-secret-test-secret-1234567890", Clock.systemUTC());
+        api = new ApiServer(new ApiConfig(0, "127.0.0.1"), ds, auth, Clock.systemUTC());
         api.onThresholdChanged(id -> {
             thresholdChanges.incrementAndGet();
             lastThresholdSensor = id;

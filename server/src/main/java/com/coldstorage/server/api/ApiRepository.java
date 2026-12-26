@@ -50,24 +50,6 @@ public final class ApiRepository {
 
     // ---------- users ----------
 
-    /** Tìm tài khoản theo username. */
-    public Optional<UserRow> findUser(String username) throws SQLException {
-        try (Connection c = ds.getConnection();
-             PreparedStatement ps = c.prepareStatement(
-                     "SELECT id, username, password_hash, role FROM users WHERE username = ?")) {
-            ps.setString(1, username);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    return Optional.empty();
-                }
-                return Optional.of(new UserRow(rs.getLong("id"), rs.getString("username"),
-                        rs.getString("password_hash"), rs.getString("role")));
-            }
-        }
-    }
-
-    public record UserRow(long id, String username, String passwordHash, String role) { }
-
     // ---------- sensors ----------
 
     public List<Map<String, Object>> listSensors() throws SQLException {
