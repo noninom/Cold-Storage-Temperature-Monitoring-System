@@ -78,7 +78,7 @@ Server đọc cấu hình từ **biến môi trường** (không tự đọc fil
 |---|---|---|
 | `TCP_PORT` | `9000` | Cổng TCP cho sensor |
 | `HTTP_PORT` | `8080` | Cổng REST, WebSocket và dashboard |
-| `POSTGRES_HOST` | (bắt buộc) | Host PostgreSQL; lấy từ biến môi trường |
+| `POSTGRES_HOST` | `localhost` | Host PostgreSQL |
 | `POSTGRES_PORT` | `5432` | Cổng PostgreSQL |
 | `POSTGRES_DB` | `coldstorage` | Tên database |
 | `POSTGRES_USER` | `coldstorage` | User database |
@@ -95,6 +95,25 @@ Server đọc cấu hình từ **biến môi trường** (không tự đọc fil
 - Cho phép cổng TCP 9000 qua Windows Firewall trên mạng dùng để demo nếu cần.
 - Kiểm tra log Server để xác nhận sensorId và địa chỉ remote IP:port sau khi AUTH thành công.
 - Đồng bộ giờ (Windows: Settings > Time & language > Sync now) trước khi demo.
+
+## Kiểm thử Authentication
+
+Khởi động PostgreSQL và thiết lập các biến môi trường database.
+
+Terminal 1 - Khởi động TCP Server:
+
+```powershell
+$env:TCP_PORT = "19000"
+mvn -pl server exec:java
+```
+
+Terminal 2 - Chạy script kiểm thử với dữ liệu demo từ migration V2:
+
+```powershell
+.\server\scripts\test-database-auth.ps1 -Port 19000
+```
+
+Nếu server chạy trên cổng khác, truyền cổng tương ứng qua tham số `-Port`.
 
 ## Quy trình làm việc
 

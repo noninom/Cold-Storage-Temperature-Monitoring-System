@@ -58,28 +58,31 @@ class DatabaseConfigTest {
     }
 
     @Test
-    void rejectsMissingOrBlankPostgresHost() {
+    void usesLocalhostWhenPostgresHostIsMissingOrBlank() {
 
         for (Map<String, String> environment : java.util.List.of(
-            Map.of("POSTGRES_PASSWORD", "test-password"),
+            Map.of(
+                "POSTGRES_PASSWORD", "test-password"
+            ),
+            Map.of(
+                "POSTGRES_HOST", "",
+                "POSTGRES_PASSWORD", "test-password"
+            ),
             Map.of(
                 "POSTGRES_HOST", " ",
                 "POSTGRES_PASSWORD", "test-password"
             )
         )) {
 
-            IllegalStateException exception = assertThrows(
-                IllegalStateException.class,
-                () -> DatabaseConfig.createConfig(environment)
-            );
+            HikariConfig config =
+                DatabaseConfig.createConfig(environment);
 
             assertEquals(
-                "POSTGRES_HOST is required",
-                exception.getMessage()
+                "jdbc:postgresql://localhost:5432/coldstorage",
+                config.getJdbcUrl()
             );
         }
     }
-
     @Test
     void rejectsMissingOrBlankPostgresPassword() {
 
