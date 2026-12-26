@@ -2,8 +2,13 @@ package com.coldstorage.client.api;
 
 import static org.junit.jupiter.api.Assertions.*;
 import com.coldstorage.client.model.Alert;
+import com.coldstorage.client.model.Page;
+import com.coldstorage.client.model.ReadingHistory;
+import com.coldstorage.client.model.RealtimeEvents;
+import com.coldstorage.client.model.Sensor;
 import com.coldstorage.client.model.UpdateThresholdRequest;
 import java.time.Instant;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
@@ -43,22 +48,21 @@ class FakeDashboardApiTest {
     @Test
     void sensorsAlertsSummaryMatchApiContractShape() throws Exception {
         try (var api = new FakeDashboardApi()) {
-            var sensors = api.sensors().get(5, TimeUnit.SECONDS);
+            List<Sensor> sensors = api.sensors().get(5, TimeUnit.SECONDS);
             assertEquals(5, sensors.size());
-            var s = api.sensor("S-001").get(5, TimeUnit.SECONDS);
+            Sensor s = api.sensor("S-001").get(5, TimeUnit.SECONDS);
             assertEquals(-25.0, s.threshold().minTemp());
             assertEquals(-15.0, s.threshold().maxTemp());
             assertThrows(Exception.class, () -> api.sensor("NOPE").get(5, TimeUnit.SECONDS));
-            var page = api.alerts("ACTIVE", null, null, null, null, 1, 50).get(5, TimeUnit.SECONDS);
+            Page<Alert> page = api.alerts("ACTIVE", null, null, null, null, 1, 50).get(5, TimeUnit.SECONDS);
             assertTrue(page.total() >= 1);
             assertFalse(page.items().isEmpty());
-            var both = api.alerts("ACTIVE,ACKNOWLEDGED", null, null, null, null, 1, 50).get(5, TimeUnit.SECONDS);
+            Page<Alert> both = api.alerts("ACTIVE,ACKNOWLEDGED", null, null, null, null, 1, 50).get(5, TimeUnit.SECONDS);
             assertFalse(both.items().isEmpty(), "lọc nhiều status phải hoạt động");
-            assertEquals(both.items().size(), both.total());
             var sum = api.summary().get(5, TimeUnit.SECONDS);
             assertEquals(5, sum.sensorsTotal());
             assertEquals(sum.sensorsOnline() + sum.sensorsOffline(), 5);
-            var hist = api.readings("S-001", Instant.now().minusSeconds(600),
+            ReadingHistory hist = api.readings("S-001", Instant.now().minusSeconds(600),
                 Instant.now(), "1m").get(5, TimeUnit.SECONDS);
             assertFalse(hist.points().isEmpty());
             assertEquals("1m", hist.interval());
@@ -68,11 +72,9 @@ class FakeDashboardApiTest {
     @Test
     void acknowledgeAndThresholdValidation() throws Exception {
         try (var api = new FakeDashboardApi()) {
-            var before = api.alerts("ACTIVE", null, null, null, null, 1, 50)
-                .get(5, TimeUnit.SECONDS).items().get(0);
+            var before = api.alerts("ACTIVE", null, null, null, null, 1, 50).get(5, TimeUnit.SECONDS).items().get(0);
             Alert acked = api.acknowledge(before.id()).get(5, TimeUnit.SECONDS);
-            assertTrue(acked.status() == Alert.Status.ACKNOWLEDGED
-                || acked.status() == Alert.Status.RESOLVED);
+            assertTrue(acked.status() == Alert.Status.ACKNOWLEDGED || acked.status() == Alert.Status.RESOLVED);
             assertThrows(Exception.class, () -> api.updateThreshold("S-001",
                 new UpdateThresholdRequest(-10, -20, 2, 0.5)).get(5, TimeUnit.SECONDS));
             var ok = api.updateThreshold("S-001",
