@@ -15,6 +15,7 @@ import com.coldstorage.client.model.UpdateThresholdRequest;
 import com.coldstorage.client.model.User;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.NoSuchElementException;
@@ -27,7 +28,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
-/** Dữ liệu giả đọc từ /fake/*.json (chính là JSON mẫu trong docs/API.md), tự phát sự kiện realtime. */
+/** Dữ liệu giả đọc từ /fake/*.json (JSON mẫu trong docs/API.md), tự phát sự kiện realtime. */
 public final class FakeDashboardApi implements DashboardApi {
     private final FakeDataResources resources = new FakeDataResources();
     private final List<Sensor> sensors;
@@ -81,7 +82,8 @@ public final class FakeDashboardApi implements DashboardApi {
     }
 
     @Override
-    public CompletableFuture<ReadingHistory> readings(String sensorId, Instant from, Instant to, String interval) {
+    public synchronized CompletableFuture<ReadingHistory> readings(
+        String sensorId, Instant from, Instant to, String interval) {
         Sensor s = sensors.stream()
             .filter(item -> item.id().equals(sensorId))
             .findFirst()
@@ -96,7 +98,7 @@ public final class FakeDashboardApi implements DashboardApi {
             case "1h" -> 3600;
             default -> 10;
         };
-        List<ReadingPoint> points = resources.readings().points();
+        List<ReadingPoint> samplePoints = resources.readings().points();
         List<ReadingPoint> result = new ArrayList<>();
         double base = s.latestReading() != null ? s.latestReading().temperature() : -18.0;
         Instant start = from == null ? Instant.now().minusSeconds(3600) : from;
@@ -111,8 +113,8 @@ public final class FakeDashboardApi implements DashboardApi {
                 : new ReadingPoint(t, v, v - 0.7, v + 0.7, h, (int) step));
             t = t.plusSeconds(step);
         }
-        if (result.isEmpty() && !points.isEmpty()) {
-            result.add(points.get(0));
+        if (result.isEmpty() && !samplePoints.isEmpty()) {
+            result.add(samplePoints.get(0));
         }
         return CompletableFuture.completedFuture(
             new ReadingHistory(sensorId, iv, start, end, result));
@@ -129,9 +131,8 @@ public final class FakeDashboardApi implements DashboardApi {
         }
         Threshold sample = resources.threshold().toThreshold();
         Threshold current = s.threshold() == null ? sample : s.threshold();
-        ThresholdDetail detail = new ThresholdDetail(
-            s.id(), current.minTemp(), current.maxTemp(), current.breachCount(),
-            current.hysteresis(), Instant.now());
+        ThresholdDetail detail = new ThresholdDetail(s.id(), current.minTemp(), current.maxTemp(),
+            current.breachCount(), current.hysteresis(), Instant.now());
         return CompletableFuture.completedFuture(detail);
     }
 
@@ -161,7 +162,7 @@ public final class FakeDashboardApi implements DashboardApi {
                                                               Instant from, Instant to, int page, int size) {
         Set<String> statuses = (status == null || status.isBlank())
             ? Set.of()
-            : java.util.Arrays.stream(status.split(","))
+            : Arrays.stream(status.split(","))
                 .map(String::trim)
                 .map(s -> s.toUpperCase(Locale.ROOT))
                 .collect(Collectors.toSet());
@@ -184,6 +185,7 @@ public final class FakeDashboardApi implements DashboardApi {
                 }
                 Alert updated = a.acknowledged(Instant.now(), resources.login().user().username());
                 alerts.set(i, updated);
+                recalcActiveAlertCounts();
                 scheduler.execute(() -> onUpdated.accept(updated));
                 return CompletableFuture.completedFuture(updated);
             }
@@ -245,8 +247,7 @@ public final class FakeDashboardApi implements DashboardApi {
         scheduler.shutdownNow();
     }
 
-    /** Sinh một số đo mới và phát reading.new (có thể gọi trực tiếp trong test). */
-    public synchronized void tickReading() {
+    synchronized void tickReading() {
         if (!running) {
             return;
         }
@@ -259,33 +260,91 @@ public final class FakeDashboardApi implements DashboardApi {
         Sensor s = online.get(random.nextInt(online.size()));
         double base = s.latestReading().temperature();
         double v = Math.round((base + (random.nextDouble() - 0.5) * 0.6) * 10) / 10.0;
-        double h = Math.round((55 + random.nextDouble() * 20) * 10) / 10.0;
-        Reading reading = new Reading(v, h, random.nextDouble() < 0.05, Instant.now());
+        Reading reading = new Reading(v,
+            Math.round((55 + random.nextDouble() * 20) * 10) / 10.0,
+            random.nextDouble() < 0.05, Instant.now());
         for (int i = 0; i < sensors.size(); i++) {
             if (sensors.get(i).id().equals(s.id())) {
+                // lastSeenAt là thời điểm nhận gói tin từ cảm biến, KHÔNG ghi đè bằng measuredAt.
                 sensors.set(i, sensors.get(i).withLatestReading(reading));
             }
         }
         RealtimeEvents.ReadingNew event = new RealtimeEvents.ReadingNew(
             s.id(), reading.temperature(), reading.humidity(), reading.doorOpen(), reading.measuredAt());
         scheduler.execute(() -> onReading.accept(event));
+
+        // Chỉ sinh cảnh báo khi THẬT sự vượt ngưỡng và chưa có cảnh báo ACTIVE cùng loại.
+        Alert.Type type = v > s.threshold().maxTemp() ? Alert.Type.HIGH_TEMP
+            : v < s.threshold().minTemp() ? Alert.Type.LOW_TEMP : null;
+        if (type != null && alerts.stream().noneMatch(
+            a -> a.sensorId().equals(s.id()) && a.type() == type && a.status() == Alert.Status.ACTIVE)) {
+            double edge = type == Alert.Type.HIGH_TEMP ? s.threshold().maxTemp() : s.threshold().minTemp();
+            Alert.Severity severity = Math.abs(v - edge) > 2
+                ? Alert.Severity.CRITICAL : Alert.Severity.WARNING;
+            String message = type == Alert.Type.HIGH_TEMP
+                ? s.id() + ": " + v + "°C vượt ngưỡng tối đa " + edge + "°C"
+                : s.id() + ": " + v + "°C dưới ngưỡng tối thiểu " + edge + "°C";
+            Alert alert = new Alert(nextAlertId++, s.id(), type, severity, Alert.Status.ACTIVE,
+                message, null, v, edge, Instant.now(), null, null, null);
+            alerts.add(0, alert);
+            recalcActiveAlertCounts();
+            scheduler.execute(() -> onRaised.accept(alert));
+        }
     }
 
-    private synchronized void tickStatus() {
+    synchronized void tickStatus() {
         if (!running) {
+            return;
+        }
+        if (random.nextDouble() > 0.2) {
             return;
         }
         Sensor s = sensors.get(random.nextInt(sensors.size()));
         Sensor.Status next = s.status() == Sensor.Status.ONLINE
-            ? Sensor.Status.OFFLINE
-            : Sensor.Status.ONLINE;
+            ? Sensor.Status.OFFLINE : Sensor.Status.ONLINE;
         for (int i = 0; i < sensors.size(); i++) {
             if (sensors.get(i).id().equals(s.id())) {
                 sensors.set(i, sensors.get(i).withStatus(next, Instant.now()));
             }
         }
+        if (next == Sensor.Status.OFFLINE && alerts.stream().noneMatch(
+            a -> a.sensorId().equals(s.id())
+                && a.type() == Alert.Type.SENSOR_OFFLINE
+                && a.status() == Alert.Status.ACTIVE)) {
+            Alert alert = new Alert(nextAlertId++, s.id(), Alert.Type.SENSOR_OFFLINE,
+                Alert.Severity.WARNING, Alert.Status.ACTIVE,
+                s.id() + ": mất kết nối cảm biến", null, null, null,
+                Instant.now(), null, null, null);
+            alerts.add(0, alert);
+            scheduler.execute(() -> onRaised.accept(alert));
+        }
+        if (next == Sensor.Status.ONLINE) {
+            for (int i = 0; i < alerts.size(); i++) {
+                Alert a = alerts.get(i);
+                if (a.sensorId().equals(s.id())
+                    && a.type() == Alert.Type.SENSOR_OFFLINE
+                    && a.status() != Alert.Status.RESOLVED) {
+                    alerts.set(i, new Alert(a.id(), a.sensorId(), a.type(), a.severity(),
+                        Alert.Status.RESOLVED, a.message(), a.reason(), a.value(),
+                        a.threshold(), a.raisedAt(), a.acknowledgedAt(), a.acknowledgedBy(), Instant.now()));
+                }
+            }
+        }
+        recalcActiveAlertCounts();
         scheduler.execute(() -> onStatus.accept(
             new RealtimeEvents.SensorStatus(s.id(), next, Instant.now())));
+    }
+
+    private void recalcActiveAlertCounts() {
+        for (int i = 0; i < sensors.size(); i++) {
+            Sensor sen = sensors.get(i);
+            int count = (int) alerts.stream()
+                .filter(a -> a.sensorId().equals(sen.id()) && a.status() != Alert.Status.RESOLVED)
+                .count();
+            if (sen.activeAlertCount() != count) {
+                sensors.set(i, sen.withActiveAlertCount(count));
+            }
+        }
     }
 
     private static <T> CompletableFuture<T> failed(Throwable ex) {
