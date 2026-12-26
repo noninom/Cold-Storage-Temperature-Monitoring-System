@@ -7,6 +7,7 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.time.Clock;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -19,13 +20,19 @@ public final class TcpServer {
 
     private final int port;
     private final SensorRepository sensorRepository;
+    private final ValidatedMessageHandler validatedMessageHandler;
+    private final Clock clock;
 
     public TcpServer(
         int port,
-        SensorRepository sensorRepository
+        SensorRepository sensorRepository,
+        ValidatedMessageHandler validatedMessageHandler,
+        Clock clock
     ) {
         this.port = port;
         this.sensorRepository = sensorRepository;
+        this.validatedMessageHandler = validatedMessageHandler;
+        this.clock = clock;
     }
 
     public void start() throws IOException {
@@ -44,7 +51,9 @@ public final class TcpServer {
                 threadPool.execute(
                     new ClientHandler(
                         clientSocket,
-                        sensorRepository
+                        sensorRepository,
+                        validatedMessageHandler,
+                        clock
                     )
                 );
             }

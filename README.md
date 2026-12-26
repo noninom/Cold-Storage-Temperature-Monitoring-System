@@ -124,6 +124,16 @@ Terminal 2 - Chạy script kiểm thử với dữ liệu demo từ migration V2
 
 Nếu server chạy trên cổng khác, truyền cổng tương ứng qua tham số `-Port`.
 
+## Kiểm thử lưu readings
+
+Bật Docker Desktop để chạy integration test với Testcontainers PostgreSQL 16.
+
+```powershell
+mvn -pl server "-Dtest=ReadingPersistenceIntegrationTest" test
+```
+
+Integration test tự tạo PostgreSQL riêng và được bỏ qua khi Docker không khả dụng.
+
 ## Quy trình làm việc
 
 1. Nhận task trong Notion (chỉ nhận task có tên mình ở Assignee).

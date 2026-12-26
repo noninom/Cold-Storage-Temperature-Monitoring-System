@@ -30,6 +30,7 @@
     <java-jwt.version>4.4.0</java-jwt.version>
     <bcrypt.version>0.10.2</bcrypt.version>
     <junit.version>5.10.3</junit.version>
+    <testcontainers.version>2.0.5</testcontainers.version>
     <javafx.version>21.0.4</javafx.version>
   </properties>
 
@@ -92,10 +93,25 @@
         <scope>test</scope>
       </dependency>
       <dependency>
+        <groupId>org.testcontainers</groupId>
+        <artifactId>testcontainers-postgresql</artifactId>
+        <version>${testcontainers.version}</version>
+        <scope>test</scope>
+      </dependency>
+
+      <dependency>
+        <groupId>org.testcontainers</groupId>
+        <artifactId>testcontainers-junit-jupiter</artifactId>
+        <version>${testcontainers.version}</version>
+        <scope>test</scope>
+      </dependency>
+
+      <dependency>
         <groupId>org.openjfx</groupId>
         <artifactId>javafx-controls</artifactId>
         <version>${javafx.version}</version>
       </dependency>
+
       <dependency>
         <groupId>org.openjfx</groupId>
         <artifactId>javafx-fxml</artifactId>

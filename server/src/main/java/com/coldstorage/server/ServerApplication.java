@@ -4,10 +4,14 @@ package com.coldstorage.server;
 import com.coldstorage.server.config.DatabaseConfig;
 import com.coldstorage.server.repository.JdbcSensorRepository;
 import com.coldstorage.server.repository.SensorRepository;
+import com.coldstorage.server.repository.JdbcReadingRepository;
+import com.coldstorage.server.repository.ReadingRepository;
+import com.coldstorage.server.tcp.ReadingMessageHandler;
 import com.coldstorage.server.tcp.TcpServer;
 import com.zaxxer.hikari.HikariDataSource;
 
 import java.io.IOException;
+import java.time.Clock;
 
 public final class ServerApplication {
 

@@ -294,12 +294,35 @@ public final class ClientHandler implements Runnable {
             return authenticateSensor(message, output);
         }
 
-        // Validated business messages will be handled
-        // by subsequent repository and session tasks.
-        validatedMessageHandler.handle(
-            authenticatedSensorId,
-            message
-        );
+
+        try {
+            validatedMessageHandler.handle(
+                authenticatedSensorId,
+                message
+            );
+
+        } catch (SQLException e) {
+
+            LOGGER.error(
+                "Database error processing {} from sensor {}, refId={}",
+                message.type(),
+                authenticatedSensorId,
+                message.id(),
+                e
+            );
+
+            sendError(
+                output,
+                message.id(),
+                "INTERNAL_ERROR",
+                "Database error",
+                false
+            );
+
+            return MessageResult.RETRY;
+        }
+
+        sendAck(output, message.id());
 
         return MessageResult.SUCCESS;
     }
@@ -393,6 +416,24 @@ public final class ClientHandler implements Runnable {
             "sessionTimeoutMs",
             SESSION_TIMEOUT_MS
         );
+
+        sendResponse(output, response);
+    }
+
+    private void sendAck(
+        OutputStream output,
+        String refId
+    ) throws IOException {
+
+        ObjectNode response = MAPPER.createObjectNode();
+
+        response.put("v", 1);
+        response.put("type", "ACK");
+        response.put("ts", clock.instant().toString());
+
+        ObjectNode payload = response.putObject("payload");
+
+        payload.put("refId", refId);
 
         sendResponse(output, response);
     }
