@@ -28,6 +28,7 @@ import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
@@ -95,7 +96,8 @@ public final class HistoryView {
             quickButton("7d", 7 * 86400L, "1h"));
         quickBar.setAlignment(Pos.CENTER_LEFT);
 
-        HBox bar = new HBox(8, new Label("Cảm biến"), sensorBox, new Label("Từ"), fromPicker,
+        // FlowPane tự xuống dòng khi cửa sổ hẹp, không còn bị rút gọn thành "Cảm bi...", "Áp dụ...".
+        FlowPane bar = new FlowPane(8, 8, new Label("Cảm biến"), sensorBox, new Label("Từ"), fromPicker,
             new Label("Đến"), toPicker, new Label("Interval"), intervalBox, load, clear, exportCsv);
         bar.setAlignment(Pos.CENTER_LEFT);
 
@@ -183,27 +185,24 @@ public final class HistoryView {
     }
 
     public void load() {
-        if (sensorBox.getItems().isEmpty()) {
-            api.sensors().whenComplete((sensors, ex) -> Platform.runLater(() -> {
-                if (ex != null) {
-                    status.setText("Lỗi tải sensor: " + messageOf(ex));
-                    return;
+        // Luôn nạp lại danh sách sensor để badge trạng thái dùng ngưỡng mới nhất (ngưỡng có thể vừa được sửa).
+        api.sensors().whenComplete((sensors, ex) -> Platform.runLater(() -> {
+            if (ex != null) {
+                status.setText("Lỗi tải sensor: " + messageOf(ex));
+                return;
+            }
+            thresholdsBySensor.clear();
+            for (Sensor s : sensors) {
+                if (s.threshold() != null) {
+                    thresholdsBySensor.put(s.id(), s.threshold());
                 }
-                thresholdsBySensor.clear();
-                for (Sensor s : sensors) {
-                    if (s.threshold() != null) {
-                        thresholdsBySensor.put(s.id(), s.threshold());
-                    }
-                }
+            }
+            if (sensorBox.getItems().isEmpty() && !sensors.isEmpty()) {
                 sensorBox.getItems().setAll(sensors.stream().map(Sensor::id).toList());
-                if (!sensors.isEmpty()) {
-                    sensorBox.setValue(sensors.get(0).id());
-                    fetchReadings();
-                }
-            }));
-            return;
-        }
-        fetchReadings();
+                sensorBox.setValue(sensors.get(0).id());
+            }
+            fetchReadings();
+        }));
     }
 
     private void fetchReadings() {
