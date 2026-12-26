@@ -10,27 +10,26 @@ Package: `com.coldstorage.server.api` (module `server`). Theo đúng `docs/API.m
 | `RestController` | Toàn bộ endpoint MVP, validate, phân quyền ADMIN/VIEWER, định dạng lỗi |
 | `ApiRepository` | Toàn bộ SQL (sensors + latest reading + ngưỡng + số alert mở; readings `date_bin`; alerts; ack có khóa dòng) |
 | `WebSocketHub` | `/ws?token=`, hàng đợi gửi riêng từng client, pong, đóng 4401 khi token sai |
-| `JwtCodec` | JWT HS256, hết hạn 8 giờ |
-| `PasswordVerifier` / `BcryptPasswordVerifier` | So khớp BCrypt (`at.favre.lib:bcrypt`) |
-| `EventPublisher` | Cổng để phần TCP/Alert phát sự kiện realtime |
+
+Xác thực dùng `AuthService` của BE (`com.coldstorage.server.auth`): `login`, `verifyToken`, JWT HS256 8 giờ, BCrypt. `WebSocketHub` implement `com.coldstorage.server.realtime.RealtimePublisher`, cùng cổng mà `TcpServer`/`SessionRegistry` đã dùng cho `sensor.status`. `ReadingMessageHandler` phát `reading.new` sau khi lưu reading mới.
 
 ## Nối vào `ServerApplication` (sau khi Flyway xong, trước hoặc sau TCP đều được)
 
 ```java
-ApiServer api = new ApiServer(ApiConfig.fromEnv(), dataSource, new BcryptPasswordVerifier(), Clock.systemUTC());
+ApiServer api = new ApiServer(ApiConfig.fromEnv(), dataSource, authService, Clock.systemUTC());
 api.start();
-EventPublisher events = api.events();                 // đưa cho handler SENSOR_DATA, SessionManager, AlertEngine
+RealtimePublisher events = api.events();              // đưa cho TcpServer, ReadingMessageHandler, AlertEngine (T3)
 api.onThresholdChanged(sensorId -> alertEngine.reloadThreshold(sensorId));  // khi T3 có cache ngưỡng
 // khi tắt server: api.close();
 ```
 
-Biến môi trường: `JWT_SECRET` (**bắt buộc, ≥ 16 ký tự**), `HTTP_PORT`, `HTTP_BIND_HOST`.
+Biến môi trường: `JWT_SECRET` (**bắt buộc, ≥ 32 byte**, do `AuthService` kiểm tra), `HTTP_PORT`, `HTTP_BIND_HOST`. `ServerApplication` đã nối sẵn `ApiServer`.
 
 ## BE (T2/T3/T4) phải phát sự kiện này
 
 | Khi nào | Gọi |
 |---|---|
-| Lưu xong 1 reading (kể cả khi ACK) | `events.publish("reading.new", Map.of("sensorId", id, "temperature", t, "humidity", h, "doorOpen", d, "measuredAt", ts.toString()))` |
+| Lưu xong 1 reading (kể cả khi ACK) | `events.publish("reading.new", Map.of(...))` (đã làm trong `ReadingMessageHandler`) |
 | Sensor đổi ONLINE/OFFLINE (đồng thời UPDATE `sensors.status`, `last_seen_at`) | `events.publish("sensor.status", Map.of("sensorId", id, "status", "OFFLINE", "lastSeenAt", ts.toString()))` |
 | INSERT alert mới | `events.publish("alert.raised", api.repository().findAlert(alertId).orElseThrow())` |
 | Alert tự RESOLVED | `events.publish("alert.updated", api.repository().findAlert(alertId).orElseThrow())` |
@@ -45,7 +44,7 @@ Ack qua REST tự phát `alert.updated`. `publish` không chặn và không ném
 - `/sensors/{id}/readings` trả 400 nếu > 2000 điểm (đúng 2000 thì được).
 - `GET /health`: `connectedSensors` = số sensor `status='ONLINE'` trong DB; DB lỗi → `status: DEGRADED`, `db: DOWN`.
 - Chưa làm (mục "Mở rộng"): `POST /sensors`, `PUT /sensors/{id}`; không phục vụ file tĩnh `web/` (FE là JavaFX).
-- JWT tự cài trong `JwtCodec`. Nếu PR #19 (Auth) đã có JWT riêng, hai bên độc lập: HTTP chỉ dùng `JwtCodec` này.
+- Chỉ còn một hệ auth (`AuthService`). Lỗi auth từ `AuthException` được đổi sang `{"error":{"code","message"}}` cùng mã HTTP; WebSocket token sai đóng 4401.
 - Ngoài `pom.xml`: có thể bỏ dependency `javalin` nếu BE chưa dùng (không bắt buộc).
 
 ## Kiểm tra

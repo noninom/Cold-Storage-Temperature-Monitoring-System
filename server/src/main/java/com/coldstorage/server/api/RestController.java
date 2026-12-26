@@ -1,5 +1,10 @@
 package com.coldstorage.server.api;
 
+import com.coldstorage.server.auth.AuthException;
+import com.coldstorage.server.auth.AuthService;
+import com.coldstorage.server.auth.LoginResult;
+import com.coldstorage.server.auth.User;
+import com.coldstorage.server.realtime.RealtimePublisher;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -36,18 +41,15 @@ final class RestController {
     record Result(int status, Object body) { }
 
     private final ApiRepository repo;
-    private final JwtCodec jwt;
-    private final PasswordVerifier passwords;
-    private final EventPublisher events;
+    private final AuthService auth;
+    private final RealtimePublisher events;
     private final Clock clock;
     private final Instant startedAt;
     private volatile Consumer<String> thresholdListener = id -> { };
 
-    RestController(ApiRepository repo, JwtCodec jwt, PasswordVerifier passwords, EventPublisher events,
-                   Clock clock) {
+    RestController(ApiRepository repo, AuthService auth, RealtimePublisher events, Clock clock) {
         this.repo = repo;
-        this.jwt = jwt;
-        this.passwords = passwords;
+        this.auth = auth;
         this.events = events;
         this.clock = clock;
         this.startedAt = clock.instant();
@@ -100,23 +102,20 @@ final class RestController {
 
     // ---------- auth ----------
 
-    private Result login(HttpRequest req) throws SQLException {
+    private Result login(HttpRequest req) {
         JsonNode body = body(req);
         String username = text(body, "username");
         String password = text(body, "password");
-        Optional<ApiRepository.UserRow> row = repo.findUser(username);
-        // luôn gọi verifier một lần để thời gian phản hồi ít phụ thuộc username có tồn tại không
-        boolean ok = passwords.matches(password, row.map(ApiRepository.UserRow::passwordHash).orElse("$2a$10$invalid"));
-        if (row.isEmpty() || !ok) {
-            throw ApiException.unauthorized("Sai tên đăng nhập hoặc mật khẩu");
+        LoginResult r;
+        try {
+            r = auth.login(username, password);
+        } catch (AuthException e) {
+            throw ApiException.fromAuth(e);
         }
-        ApiRepository.UserRow u = row.get();
-        AuthUser user = new AuthUser(u.id(), u.username(), u.role());
-        Instant exp = jwt.expiryFromNow();
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("token", jwt.issue(user, exp));
-        out.put("expiresAt", exp.toString());
-        out.put("user", userJson(user));
+        out.put("token", r.token());
+        out.put("expiresAt", r.expiresAt().toString());
+        out.put("user", userJson(toAuthUser(r.user())));
         return new Result(200, out);
     }
 
@@ -125,8 +124,15 @@ final class RestController {
         if (h == null || !h.regionMatches(true, 0, "Bearer ", 0, 7)) {
             throw ApiException.unauthorized("Thiếu token");
         }
-        return jwt.verify(h.substring(7).trim())
-                .orElseThrow(() -> ApiException.unauthorized("Token sai hoặc đã hết hạn"));
+        try {
+            return toAuthUser(auth.verifyToken(h.substring(7).trim()));
+        } catch (AuthException e) {
+            throw ApiException.fromAuth(e);
+        }
+    }
+
+    static AuthUser toAuthUser(User u) {
+        return new AuthUser(u.id(), u.username(), u.role().name());
     }
 
     private static Map<String, Object> userJson(AuthUser u) {
