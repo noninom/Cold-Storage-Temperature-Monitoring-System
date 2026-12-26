@@ -1,0 +1,9 @@
+{
+  "token": "fake-jwt-token",
+  "expiresAt": "2026-12-21T16:30:00Z",
+  "user": {
+    "id": 1,
+    "username": "admin",
+    "role": "ADMIN"
+  }
+}

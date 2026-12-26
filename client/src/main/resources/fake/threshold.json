@@ -1,0 +1,8 @@
+{
+  "sensorId": "S-001",
+  "minTemp": -25.0,
+  "maxTemp": -15.0,
+  "breachCount": 2,
+  "hysteresis": 0.5,
+  "updatedAt": "2026-12-21T08:00:00Z"
+}

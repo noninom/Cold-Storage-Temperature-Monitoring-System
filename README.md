@@ -6,7 +6,7 @@ Các cảm biến giả lập gửi nhiệt độ/độ ẩm qua **TCP** về se
 ```
 Sensor Simulator --TCP:9000--> Server (ThreadPool) --> PostgreSQL
                                   |
-                                  +-- REST + WebSocket :8080 --> Web Dashboard
+                                  +-- REST + WebSocket :8080 --> Web Dashboard / Desktop Client (JavaFX)
 ```
 
 ## Cấu trúc repo
@@ -15,7 +15,8 @@ Sensor Simulator --TCP:9000--> Server (ThreadPool) --> PostgreSQL
 docs/        Đặc tả (nguồn chuẩn): PROTOCOL.md, API.md, DB_SCHEMA.md, CONVENTIONS.md
 server/      TCP server, alert engine, REST/WebSocket, Flyway migration
 simulator/   Giả lập n cảm biến (TCP client)
-web/         Dashboard (HTML/JS + Chart.js), server phục vụ như file tĩnh
+client/      Desktop client JavaFX 21 (JDK 17) — REST + WebSocket theo docs/API.md
+web/         Dashboard tĩnh do server phục vụ (tham khảo)
 deploy/      docker-compose.yml, .env.example
 ```
 
@@ -61,12 +62,20 @@ Nếu cổng 5432 đã bị chiếm, đổi `POSTGRES_PORT` trong `deploy/.env`.
 mvn -q verify                  # ở thư mục gốc repo
 ```
 
-**4. Chạy (khung hiện chỉ in một dòng, chưa có chức năng)**
+**4. Chạy**
 
 ```bash
 mvn -q -pl server exec:java
 mvn -q -pl simulator exec:java
+mvn -pl client javafx:run   # desktop client JavaFX, mặc định dùng dữ liệu giả
 ```
+
+Client JavaFX (F1–F2, PR #7/#10):
+
+- Màn Login có ô nhập địa chỉ server `host:port` (mặc định `localhost:8080`, **luôn nhớ địa chỉ người dùng nhập** kể cả khi tick "Dùng dữ liệu giả") để demo từ máy thứ hai qua LAN; mật khẩu không điền sẵn, không lưu vào Preferences.
+- Tick "Dùng dữ liệu giả" dùng `FakeDashboardApi` đọc `client/src/main/resources/fake/*.json` (JSON mẫu từ `docs/API.md`), tự phát sự kiện realtime (hiển thị "Realtime giả lập"). Bỏ tick để dùng `HttpDashboardApi` (REST `sendAsync` + WebSocket, **chưa kiểm thử với server thật**, sẽ làm ở FE-3).
+- Mọi phương thức `DashboardApi` trả `CompletableFuture<T>`; view cập nhật qua `Platform.runLater`, không `join()`/`get()` trên JavaFX Application Thread.
+- 5 màn: Tổng quan, Chi tiết cảm biến, Lịch sử số đo, Cảnh báo, Cấu hình ngưỡng. Bảng Tổng quan hiển thị đủ ngưỡng nhiệt độ và số cảnh báo đang mở; `latestReading = null` hiện `--`.
 
 Lệnh chạy đầy đủ sẽ được cập nhật khi server và simulator có code.
 
@@ -124,6 +133,15 @@ Nếu server chạy trên cổng khác, truyền cổng tương ứng qua tham s
 5. Dán link PR vào task, đổi Status sang **Review**. Chỉ Lead merge.
 
 Quy ước chi tiết: [`docs/CONVENTIONS.md`](docs/CONVENTIONS.md).
+
+**Đồng bộ nhánh FE hiện tại (26/12/2026):**
+
+| Nhánh | PR | Nội dung |
+|---|---|---|
+| `feature/client-framework` | #7 | F1 khung client: `DashboardApi` async, `FakeDashboardApi` đọc JSON resources, `HttpDashboardApi` (chưa test server thật) |
+| `feature/client-login-dashboard` | #10 | F2 Login + Dashboard (đã merge `#7` và `main`); là nền để tách FE-3/FE-4 |
+
+Khi nhận task FE mới, tạo nhánh từ `feature/client-login-dashboard` (đã đồng bộ `main`), chạy `mvn -B -ntp verify` trước khi code; sau khi #7/#10 merge vào `main` thì `git fetch upstream && git merge upstream/main`.
 
 ## Tài liệu (nguồn chuẩn)
 
