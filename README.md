@@ -78,7 +78,7 @@ Server đọc cấu hình từ **biến môi trường** (không tự đọc fil
 |---|---|---|
 | `TCP_PORT` | `9000` | Cổng TCP cho sensor |
 | `HTTP_PORT` | `8080` | Cổng REST, WebSocket và dashboard |
-| `POSTGRES_HOST` | (bắt buộc) | Host PostgreSQL; lấy từ biến môi trường |
+| `POSTGRES_HOST` | `localhost` | Host PostgreSQL |
 | `POSTGRES_PORT` | `5432` | Cổng PostgreSQL |
 | `POSTGRES_DB` | `coldstorage` | Tên database |
 | `POSTGRES_USER` | `coldstorage` | User database |
