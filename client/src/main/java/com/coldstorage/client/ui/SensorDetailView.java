@@ -46,6 +46,7 @@ public final class SensorDetailView {
     private final ToggleGroup rangeGroup = new ToggleGroup();
     private final VBox root;
     private String currentRange = "1h qua";
+    private String currentInterval = "raw";
     private boolean updatingSensorBox = false;
 
     public SensorDetailView(DashboardApi api) {
@@ -225,6 +226,7 @@ public final class SensorDetailView {
             return;
         }
         String id = selected.id();
+        currentInterval = interval;
         Instant to = Instant.now();
         Instant from = to.minusSeconds(seconds);
         api.sensor(id).thenCombine(api.readings(id, from, to, interval),
@@ -320,7 +322,8 @@ public final class SensorDetailView {
         humNow.setText(UiFormat.hum(e.humidity()));
         updatedAt.setText(UiFormat.time(e.measuredAt()));
 
-        if (!chart.getData().isEmpty()) {
+        // Chỉ vẽ thêm điểm thô khi đang xem dữ liệu raw; khoảng 1m/5m/1h là dữ liệu gộp.
+        if ("raw".equals(currentInterval) && !chart.getData().isEmpty()) {
             XYChart.Series<Number, Number> tempSeries = chart.getData().get(0);
             long epoch = e.measuredAt().getEpochSecond();
             tempSeries.getData().add(new XYChart.Data<>(epoch, e.temperature()));
@@ -328,6 +331,9 @@ public final class SensorDetailView {
                 double span = xAxis.getUpperBound() - xAxis.getLowerBound();
                 xAxis.setLowerBound(epoch - span);
                 xAxis.setUpperBound(epoch);
+                // Bỏ điểm đã trượt khỏi cửa sổ để series không phình mãi khi chạy lâu.
+                double lower = epoch - span;
+                tempSeries.getData().removeIf(d -> d.getXValue().doubleValue() < lower);
                 // Kéo dài 2 đường ngưỡng theo trục X mới
                 for (int i = 1; i < chart.getData().size(); i++) {
                     var s = chart.getData().get(i);
