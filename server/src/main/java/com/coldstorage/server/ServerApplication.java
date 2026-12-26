@@ -27,6 +27,10 @@ public final class ServerApplication {
 
     public static void main(String[] args) throws IOException {
 
+        java.util.TimeZone.setDefault(
+            java.util.TimeZone.getTimeZone("UTC")
+        );
+
         try (
             HikariDataSource dataSource =
                 DatabaseConfig.initialize()
