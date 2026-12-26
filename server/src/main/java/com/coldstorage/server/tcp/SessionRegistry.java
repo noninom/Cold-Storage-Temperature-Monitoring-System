@@ -95,7 +95,7 @@ public final class SessionRegistry {
                     seenAt
                 );
 
-            } catch (SQLException e) {
+            } catch (SQLException | RuntimeException e) {
 
                 LOGGER.error(
                     "Failed to resolve offline alert for sensor {}",
@@ -184,7 +184,7 @@ public final class SessionRegistry {
                         occurredAt
                     );
 
-                } catch (SQLException e) {
+                } catch (SQLException | RuntimeException e) {
 
                     LOGGER.error(
                         "Failed to raise offline alert for sensor {}",

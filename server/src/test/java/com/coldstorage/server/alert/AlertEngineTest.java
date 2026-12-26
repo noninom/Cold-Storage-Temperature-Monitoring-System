@@ -327,7 +327,7 @@ class AlertEngineTest {
         engine.onReading(
             SENSOR_1,
             decimal("-12.5"),
-            now.plusSeconds(1),
+            now.plusSeconds(61),
             now
         );
 
@@ -336,6 +336,27 @@ class AlertEngineTest {
         assertTrue(events.isEmpty());
 
         reading(SENSOR_1, "-12.5");
+
+        assertEquals(1, events.size());
+    }
+
+    @Test
+    void acceptsReadingsFromSlightlyAheadSensorClock()
+        throws SQLException {
+
+        engine.onReading(
+            SENSOR_1,
+            decimal("-12.5"),
+            now.plusSeconds(5),
+            now
+        );
+
+        engine.onReading(
+            SENSOR_1,
+            decimal("-12.5"),
+            now.plusSeconds(5),
+            now
+        );
 
         assertEquals(1, events.size());
     }

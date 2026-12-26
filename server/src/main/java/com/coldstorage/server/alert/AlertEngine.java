@@ -28,6 +28,9 @@ public final class AlertEngine
 
     private static final long MAX_READING_AGE_SECONDS = 60;
 
+    /** Sensor chạy trên máy khác có thể lệch đồng hồ nhẹ; số đo "tương lai" trong ngưỡng này vẫn được đánh giá. */
+    private static final long MAX_CLOCK_SKEW_SECONDS = 60;
+
     private static final BigDecimal CRITICAL_DIFFERENCE =
         new BigDecimal("5");
 
@@ -82,7 +85,11 @@ public final class AlertEngine
                     MAX_READING_AGE_SECONDS
                 )
             )
-                || measuredAt.isAfter(receivedAt)
+                || measuredAt.isAfter(
+                    receivedAt.plusSeconds(
+                        MAX_CLOCK_SKEW_SECONDS
+                    )
+                )
         ) {
             return;
         }

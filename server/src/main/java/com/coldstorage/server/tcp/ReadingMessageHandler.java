@@ -160,8 +160,9 @@ public final class ReadingMessageHandler
                 receivedAt
             );
 
-        } catch (SQLException e) {
+        } catch (SQLException | RuntimeException e) {
 
+            // Reading đã lưu; lỗi của Alert Engine không được làm hỏng phiên sensor.
             LOGGER.error(
                 "Failed to evaluate alerts for persisted reading: sensor={}, measuredAt={}",
                 sensorId,
