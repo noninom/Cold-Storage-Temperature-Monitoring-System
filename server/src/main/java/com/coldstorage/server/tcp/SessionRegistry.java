@@ -1,0 +1,205 @@
+package com.coldstorage.server.tcp;
+
+import com.coldstorage.server.alert.AlertService;
+import com.coldstorage.server.protocol.ProtocolMessage;
+import com.coldstorage.server.repository.SensorRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.IOException;
+import java.net.Socket;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+public final class SessionRegistry {
+
+    private static final Logger LOGGER =
+        LoggerFactory.getLogger(SessionRegistry.class);
+
+    private static final int LOCK_COUNT = 64;
+
+    private final Map<String, Socket> sessions =
+        new ConcurrentHashMap<>();
+
+    private final Object[] locks =
+        new Object[LOCK_COUNT];
+
+    private final SensorRepository sensorRepository;
+    private final AlertService alertService;
+
+    public SessionRegistry(
+        SensorRepository sensorRepository,
+        AlertService alertService
+    ) {
+
+        this.sensorRepository = sensorRepository;
+        this.alertService = alertService;
+
+        for (int i = 0; i < locks.length; i++) {
+            locks[i] = new Object();
+        }
+    }
+
+    public void register(
+        String sensorId,
+        Socket socket,
+        Instant seenAt
+    ) throws SQLException {
+
+        synchronized (lockFor(sensorId)) {
+
+            sensorRepository.markOnline(
+                sensorId,
+                seenAt
+            );
+
+            Socket previous = sessions.put(
+                sensorId,
+                socket
+            );
+
+            if (previous != null && previous != socket) {
+
+                LOGGER.info(
+                    "Replacing existing session for sensor {}",
+                    sensorId
+                );
+
+                closeSocket(previous);
+            }
+
+            try {
+
+                alertService.onSensorOnline(
+                    sensorId,
+                    seenAt
+                );
+
+            } catch (SQLException e) {
+
+                LOGGER.error(
+                    "Failed to resolve offline alert for sensor {}",
+                    sensorId,
+                    e
+                );
+            }
+        }
+    }
+
+    public boolean processMessage(
+        String sensorId,
+        Socket socket,
+        Instant seenAt,
+        ProtocolMessage message,
+        ValidatedMessageHandler handler
+    ) throws SQLException {
+
+        synchronized (lockFor(sensorId)) {
+
+            if (sessions.get(sensorId) != socket) {
+                return false;
+            }
+
+            sensorRepository.updateLastSeen(
+                sensorId,
+                seenAt
+            );
+
+            handler.handle(sensorId, message);
+
+            return true;
+        }
+    }
+
+    public void unregister(
+        String sensorId,
+        Socket socket,
+        boolean timedOut,
+        Instant occurredAt
+    ) {
+
+        synchronized (lockFor(sensorId)) {
+
+            if (sessions.get(sensorId) != socket) {
+                return;
+            }
+
+            sessions.remove(sensorId);
+
+            try {
+
+                sensorRepository.markOffline(sensorId);
+
+                LOGGER.info(
+                    "Sensor {} is OFFLINE",
+                    sensorId
+                );
+
+            } catch (SQLException e) {
+
+                LOGGER.error(
+                    "Failed to mark sensor {} offline",
+                    sensorId,
+                    e
+                );
+            }
+
+            if (timedOut) {
+
+                try {
+
+                    alertService.onSensorOffline(
+                        sensorId,
+                        occurredAt
+                    );
+
+                } catch (SQLException e) {
+
+                    LOGGER.error(
+                        "Failed to raise offline alert for sensor {}",
+                        sensorId,
+                        e
+                    );
+                }
+            }
+        }
+    }
+
+    public boolean isCurrent(
+        String sensorId,
+        Socket socket
+    ) {
+
+        synchronized (lockFor(sensorId)) {
+
+            return sessions.get(sensorId) == socket;
+        }
+    }
+
+    private Object lockFor(String sensorId) {
+
+        int index = Math.floorMod(
+            sensorId.hashCode(),
+            locks.length
+        );
+
+        return locks[index];
+    }
+
+    private void closeSocket(Socket socket) {
+
+        try {
+
+            socket.close();
+
+        } catch (IOException e) {
+
+            LOGGER.warn(
+                "Failed to close replaced sensor session",
+                e
+            );
+        }
+    }
+}

@@ -20,6 +20,7 @@ import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.concurrent.TimeUnit;
 
 public final class ClientHandler implements Runnable {
@@ -40,17 +41,24 @@ public final class ClientHandler implements Runnable {
     private static final int AUTH_TIMEOUT_MS = 5000;
     private static final int HEARTBEAT_INTERVAL_MS = 10000;
     private static final int SESSION_TIMEOUT_MS = 30000;
+    private static final int MESSAGE_TIMEOUT_MS = 30000;
     private static final int MAX_CONSECUTIVE_ERRORS = 10;
 
     private final Socket clientSocket;
     private final SensorAuthenticator sensorRepository;
     private final ValidatedMessageHandler validatedMessageHandler;
     private final Clock clock;
+    private final SessionRegistry sessionRegistry;
+
+    private final long authTimeoutNanos;
+    private final long sessionTimeoutNanos;
+    private final long messageTimeoutNanos;
+
+    private final long connectionStartedAt;
+    private long lastActivityAt;
 
     private String authenticatedSensorId;
-
-    private final long connectionStartedAt =
-        System.nanoTime();
+    private boolean timedOut;
 
     public ClientHandler(
         Socket clientSocket,
@@ -86,10 +94,73 @@ public final class ClientHandler implements Runnable {
         ValidatedMessageHandler validatedMessageHandler,
         Clock clock
     ) {
+
+        this(
+            clientSocket,
+            sensorRepository,
+            validatedMessageHandler,
+            clock,
+            null
+        );
+    }
+
+    public ClientHandler(
+        Socket clientSocket,
+        SensorAuthenticator sensorRepository,
+        ValidatedMessageHandler validatedMessageHandler,
+        Clock clock,
+        SessionRegistry sessionRegistry
+    ) {
+
+        this(
+            clientSocket,
+            sensorRepository,
+            validatedMessageHandler,
+            clock,
+            sessionRegistry,
+            AUTH_TIMEOUT_MS,
+            SESSION_TIMEOUT_MS,
+            MESSAGE_TIMEOUT_MS
+        );
+    }
+
+    ClientHandler(
+        Socket clientSocket,
+        SensorAuthenticator sensorRepository,
+        ValidatedMessageHandler validatedMessageHandler,
+        Clock clock,
+        SessionRegistry sessionRegistry,
+        int authTimeoutMs,
+        int sessionTimeoutMs,
+        int messageTimeoutMs
+    ) {
+
+        if (authTimeoutMs <= 0
+            || sessionTimeoutMs <= 0
+            || messageTimeoutMs <= 0) {
+
+            throw new IllegalArgumentException(
+                "Timeout values must be positive"
+            );
+        }
+
         this.clientSocket = clientSocket;
         this.sensorRepository = sensorRepository;
         this.validatedMessageHandler = validatedMessageHandler;
         this.clock = clock;
+        this.sessionRegistry = sessionRegistry;
+
+        this.authTimeoutNanos =
+            TimeUnit.MILLISECONDS.toNanos(authTimeoutMs);
+
+        this.sessionTimeoutNanos =
+            TimeUnit.MILLISECONDS.toNanos(sessionTimeoutMs);
+
+        this.messageTimeoutNanos =
+            TimeUnit.MILLISECONDS.toNanos(messageTimeoutMs);
+
+        this.connectionStartedAt = System.nanoTime();
+        this.lastActivityAt = connectionStartedAt;
     }
 
     enum MessageResult {
@@ -103,8 +174,10 @@ public final class ClientHandler implements Runnable {
 
         try (
             Socket socket = clientSocket;
+
             InputStream input = new BufferedInputStream(
                 socket.getInputStream());
+
             OutputStream output = socket.getOutputStream()
         ) {
 
@@ -117,54 +190,64 @@ public final class ClientHandler implements Runnable {
                 new ByteArrayOutputStream();
 
             int consecutiveErrors = 0;
+            long lineStartedAt = 0;
 
             while (true) {
 
-                boolean authenticated =
-                    authenticatedSensorId != null;
+                long remaining = remainingNanos(
+                    System.nanoTime(),
+                    buffer.size() > 0,
+                    lineStartedAt
+                );
 
-                if (!authenticated) {
+                if (remaining <= 0) {
 
-                    long elapsed = System.nanoTime()
-                        - connectionStartedAt;
-
-                    long remaining = TimeUnit.MILLISECONDS
-                        .toNanos(AUTH_TIMEOUT_MS) - elapsed;
-
-                    if (remaining <= 0) {
-
-                        sendError(
-                            output,
-                            null,
-                            "TIMEOUT",
-                            "AUTH timeout",
-                            true
-                        );
-
-                        return;
-                    }
-
-                    socket.setSoTimeout((int) Math.max(
-                        1,
-                        TimeUnit.NANOSECONDS.toMillis(remaining)
-                    ));
+                    handleTimeout(output);
+                    return;
                 }
+
+                long timeoutMillis =
+                    TimeUnit.NANOSECONDS.toMillis(
+                        remaining - 1
+                    ) + 1;
+
+                socket.setSoTimeout(
+                    (int) Math.min(
+                        Integer.MAX_VALUE,
+                        timeoutMillis
+                    )
+                );
 
                 int value;
 
                 try {
+
                     value = input.read();
 
                 } catch (SocketTimeoutException e) {
 
-                    sendError(
-                        output,
-                        null,
-                        "TIMEOUT",
-                        "Connection timeout",
-                        true
-                    );
+                    if (remainingNanos(
+                        System.nanoTime(),
+                        buffer.size() > 0,
+                        lineStartedAt
+                    ) > 0) {
 
+                        continue;
+                    }
+
+                    handleTimeout(output);
+                    return;
+                }
+
+                long receivedAt = System.nanoTime();
+
+                if (remainingNanos(
+                    receivedAt,
+                    buffer.size() > 0,
+                    lineStartedAt
+                ) <= 0) {
+
+                    handleTimeout(output);
                     return;
                 }
 
@@ -191,12 +274,6 @@ public final class ClientHandler implements Runnable {
                     if (result == MessageResult.SUCCESS) {
 
                         consecutiveErrors = 0;
-
-                        if (!authenticated) {
-                            socket.setSoTimeout(
-                                SESSION_TIMEOUT_MS
-                            );
-                        }
 
                     } else {
 
@@ -238,6 +315,10 @@ public final class ClientHandler implements Runnable {
                         return;
                     }
 
+                    if (buffer.size() == 0) {
+                        lineStartedAt = receivedAt;
+                    }
+
                     buffer.write(value);
                 }
             }
@@ -248,11 +329,74 @@ public final class ClientHandler implements Runnable {
 
         } finally {
 
+            if (sessionRegistry != null
+                && authenticatedSensorId != null) {
+
+                sessionRegistry.unregister(
+                    authenticatedSensorId,
+                    clientSocket,
+                    timedOut,
+                    clock.instant()
+                );
+            }
+
             LOGGER.info(
                 "Client disconnected: {}",
                 clientSocket.getRemoteSocketAddress()
             );
         }
+    }
+
+    private long remainingNanos(
+        long now,
+        boolean lineInProgress,
+        long lineStartedAt
+    ) {
+
+        long remaining;
+
+        if (authenticatedSensorId == null) {
+
+            remaining = authTimeoutNanos
+                - (now - connectionStartedAt);
+
+        } else {
+
+            remaining = sessionTimeoutNanos
+                - (now - lastActivityAt);
+        }
+
+        if (lineInProgress) {
+
+            long lineRemaining = messageTimeoutNanos
+                - (now - lineStartedAt);
+
+            remaining = Math.min(
+                remaining,
+                lineRemaining
+            );
+        }
+
+        return remaining;
+    }
+
+    private void handleTimeout(
+        OutputStream output
+    ) throws IOException {
+
+        timedOut = true;
+
+        String message = authenticatedSensorId == null
+            ? "AUTH timeout"
+            : "Connection or message timeout";
+
+        sendError(
+            output,
+            null,
+            "TIMEOUT",
+            message,
+            true
+        );
     }
 
     MessageResult handleMessage(
@@ -294,12 +438,34 @@ public final class ClientHandler implements Runnable {
             return authenticateSensor(message, output);
         }
 
+        lastActivityAt = System.nanoTime();
 
         try {
-            validatedMessageHandler.handle(
-                authenticatedSensorId,
-                message
-            );
+
+            Instant seenAt = clock.instant();
+
+            if (sessionRegistry != null) {
+
+                boolean processed =
+                    sessionRegistry.processMessage(
+                        authenticatedSensorId,
+                        clientSocket,
+                        seenAt,
+                        message,
+                        validatedMessageHandler
+                    );
+
+                if (!processed) {
+                    return MessageResult.CLOSE;
+                }
+
+            } else {
+
+                validatedMessageHandler.handle(
+                    authenticatedSensorId,
+                    message
+                );
+            }
 
         } catch (SQLException e) {
 
@@ -358,6 +524,14 @@ public final class ClientHandler implements Runnable {
                 return MessageResult.CLOSE;
             }
 
+            if (sessionRegistry != null) {
+                sessionRegistry.register(
+                    sensorId,
+                    clientSocket,
+                    clock.instant()
+                );
+            }
+
         } catch (SQLException e) {
 
             LOGGER.error(
@@ -378,9 +552,11 @@ public final class ClientHandler implements Runnable {
             return MessageResult.RETRY;
         }
 
-        sendAuthAck(output, message.id());
-
         authenticatedSensorId = sensorId;
+
+        lastActivityAt = System.nanoTime();
+
+        sendAuthAck(output, message.id());
 
         LOGGER.info(
             "Sensor authenticated: {} from {}",
