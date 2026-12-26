@@ -38,7 +38,7 @@ public final class HistoryView {
     private final DashboardApi api;
     private final ComboBox<String> sensorBox = new ComboBox<>();
     private final ComboBox<String> intervalBox = new ComboBox<>(
-        FXCollections.observableArrayList("raw", "1m", "5m", "15m", "1h"));
+        FXCollections.observableArrayList("raw", "1m", "5m", "1h"));
     private final DatePicker fromPicker = new DatePicker(LocalDate.now().minusDays(1));
     private final DatePicker toPicker = new DatePicker(LocalDate.now());
     private final ToggleGroup quickRangeGroup = new ToggleGroup();
@@ -106,7 +106,7 @@ public final class HistoryView {
         VBox.setVgrow(card, Priority.ALWAYS);
 
         Label source = new Label(
-            "Nguồn: REST GET /sensors/{id}/readings (tối đa 2000 điểm/lần gọi). Khoảng dài hãy dùng 1m/5m/15m/1h.");
+            "Nguồn: REST GET /sensors/{id}/readings (tối đa 2000 điểm/lần gọi). Khoảng dài hãy dùng 1m/5m/1h.");
         source.getStyleClass().add("muted");
 
         root = new VBox(14, title, card, source);
@@ -159,11 +159,13 @@ public final class HistoryView {
         if (t == null) {
             return "NORMAL";
         }
-        double temp = p.temperature();
-        if (temp < t.minTemp() - 1.5 || temp > t.maxTemp() + 1.5) {
+        // Dùng min/max của từng mốc: giá trị trung bình sẽ che mất đợt vượt ngưỡng ngắn.
+        double low = p.minTemp();
+        double high = p.maxTemp();
+        if (low < t.minTemp() - 1.5 || high > t.maxTemp() + 1.5) {
             return "CRITICAL";
         }
-        if (temp < t.minTemp() || temp > t.maxTemp()) {
+        if (low < t.minTemp() || high > t.maxTemp()) {
             return "WARNING";
         }
         return "NORMAL";
