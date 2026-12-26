@@ -62,9 +62,11 @@ public final class DatabaseConfig {
     static HikariConfig createConfig(
         Map<String, String> environment
     ) {
-        String host = requireEnvironment(
-            environment, "POSTGRES_HOST"
-        );
+        String host = environment.get("POSTGRES_HOST");
+
+        if (host == null || host.isBlank()) {
+            host = "localhost";
+        }
 
         String port = environment.getOrDefault(
             "POSTGRES_PORT", "5432"
