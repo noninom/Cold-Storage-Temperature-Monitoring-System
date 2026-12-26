@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Map;
+import java.util.Optional;
 
 public final class AuthService {
 
@@ -21,6 +22,9 @@ public final class AuthService {
 
     private static final Duration TOKEN_LIFETIME =
         Duration.ofHours(8);
+
+    private static final String DUMMY_PASSWORD_HASH =
+        new PasswordHasher().hash("coldstorage-auth-dummy");
 
     private final UserRepository userRepository;
     private final PasswordHasher passwordHasher;
@@ -63,6 +67,7 @@ public final class AuthService {
 
         verification.withIssuer(ISSUER);
         verification.withClaimPresence("sub");
+        verification.withClaimPresence("username");
         verification.withClaimPresence("role");
         verification.withClaimPresence("iat");
         verification.withClaimPresence("exp");
@@ -100,19 +105,26 @@ public final class AuthService {
 
         try {
 
-            UserRepository.Credentials credentials =
-                userRepository.findByUsername(username)
-                    .orElseThrow(AuthException::unauthorized);
+            Optional<UserRepository.Credentials> credentials =
+                userRepository.findByUsername(username);
 
-            if (!passwordHasher.matches(
-                password,
-                credentials.passwordHash()
-            )) {
+            String passwordHash = credentials
+                .map(UserRepository.Credentials::passwordHash)
+                .orElse(DUMMY_PASSWORD_HASH);
+
+            boolean passwordMatches =
+                passwordHasher.matches(
+                    password,
+                    passwordHash
+                );
+
+            if (credentials.isEmpty()
+                || !passwordMatches) {
 
                 throw AuthException.unauthorized();
             }
 
-            User user = credentials.user();
+            User user = credentials.orElseThrow().user();
 
             Instant issuedAt = clock.instant()
                 .truncatedTo(ChronoUnit.SECONDS);
@@ -123,6 +135,7 @@ public final class AuthService {
             String token = JWT.create()
                 .withIssuer(ISSUER)
                 .withSubject(Long.toString(user.id()))
+                .withClaim("username", user.username())
                 .withClaim("role", user.role().name())
                 .withIssuedAt(issuedAt)
                 .withExpiresAt(expiresAt)
@@ -147,20 +160,35 @@ public final class AuthService {
             throw AuthException.unauthorized();
         }
 
-        DecodedJWT decoded;
         long userId;
+        String tokenUsername;
+        String tokenRole;
 
         try {
 
-            decoded = verifier.verify(token);
+            DecodedJWT decoded = verifier.verify(token);
 
             userId = Long.parseLong(
                 decoded.getSubject()
             );
 
+            tokenUsername =
+                decoded.getClaim("username").asString();
+
+            tokenRole =
+                decoded.getClaim("role").asString();
+
             if (userId <= 0
+                || tokenUsername == null
+                || tokenUsername.isBlank()
                 || decoded.getExpiresAtAsInstant() == null
                 || decoded.getIssuedAtAsInstant() == null) {
+
+                throw AuthException.unauthorized();
+            }
+
+            if (!Role.ADMIN.name().equals(tokenRole)
+                && !Role.VIEWER.name().equals(tokenRole)) {
 
                 throw AuthException.unauthorized();
             }
@@ -178,10 +206,8 @@ public final class AuthService {
             User user = userRepository.findById(userId)
                 .orElseThrow(AuthException::unauthorized);
 
-            String tokenRole =
-                decoded.getClaim("role").asString();
-
-            if (!user.role().name().equals(tokenRole)) {
+            if (!user.role().name().equals(tokenRole)
+                || !user.username().equals(tokenUsername)) {
 
                 throw AuthException.unauthorized();
             }

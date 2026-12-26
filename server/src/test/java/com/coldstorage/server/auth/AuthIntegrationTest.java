@@ -315,6 +315,36 @@ class AuthIntegrationTest {
     }
 
     @Test
+    void rejectsDuplicateAdminAndViewerUsernames()
+        throws SQLException {
+
+        Map<String, String> environment =
+            new HashMap<>(ADMIN_ENV);
+
+        environment.put(
+            "VIEWER_USERNAME",
+            ADMIN_USERNAME
+        );
+
+        environment.put(
+            "VIEWER_PASSWORD",
+            VIEWER_PASSWORD
+        );
+
+        IllegalStateException exception = assertThrows(
+            IllegalStateException.class,
+            () -> userBootstrap.initialize(environment)
+        );
+
+        assertEquals(
+            "Admin and viewer usernames must be different",
+            exception.getMessage()
+        );
+
+        assertTrue(userRepository.isEmpty());
+    }
+
+    @Test
     void authenticatesCorrectCredentials()
         throws SQLException {
 

@@ -1,5 +1,9 @@
 package com.coldstorage.server.auth;
 
+import com.auth0.jwt.JWT;
+import com.auth0.jwt.JWTCreator;
+import com.auth0.jwt.algorithms.Algorithm;
+
 import com.coldstorage.server.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -68,6 +72,12 @@ class AuthServiceTest {
         );
 
         assertFalse(result.token().isBlank());
+
+        assertEquals(
+            "admin",
+            JWT.decode(result.token())
+                .getClaim("username").asString()
+        );
 
         assertEquals(ADMIN, result.user());
 
@@ -350,6 +360,138 @@ class AuthServiceTest {
                 "too-short",
                 CLOCK
             )
+        );
+    }
+
+    @Test
+    void rejectsTokenWithNoneAlgorithm() {
+
+        String token = createTestToken(
+            null,
+            "ADMIN",
+            Algorithm.none()
+        );
+
+        assertUnauthorizedToken(token);
+    }
+
+    @Test
+    void rejectsTokenWithoutSubject() {
+
+        String token = createTestToken(
+            "sub",
+            "ADMIN",
+            Algorithm.HMAC256(SECRET)
+        );
+
+        assertUnauthorizedToken(token);
+    }
+
+    @Test
+    void rejectsTokenWithoutUsername() {
+
+        String token = createTestToken(
+            "username",
+            "ADMIN",
+            Algorithm.HMAC256(SECRET)
+        );
+
+        assertUnauthorizedToken(token);
+    }
+
+    @Test
+    void rejectsTokenWithoutRole() {
+
+        String token = createTestToken(
+            "role",
+            "ADMIN",
+            Algorithm.HMAC256(SECRET)
+        );
+
+        assertUnauthorizedToken(token);
+    }
+
+    @Test
+    void rejectsTokenWithoutIssuedAt() {
+
+        String token = createTestToken(
+            "iat",
+            "ADMIN",
+            Algorithm.HMAC256(SECRET)
+        );
+
+        assertUnauthorizedToken(token);
+    }
+
+    @Test
+    void rejectsTokenWithoutExpiration() {
+
+        String token = createTestToken(
+            "exp",
+            "ADMIN",
+            Algorithm.HMAC256(SECRET)
+        );
+
+        assertUnauthorizedToken(token);
+    }
+
+    @Test
+    void rejectsTokenWithUnsupportedRole() {
+
+        String token = createTestToken(
+            null,
+            "SUPER_ADMIN",
+            Algorithm.HMAC256(SECRET)
+        );
+
+        assertUnauthorizedToken(token);
+    }
+
+    private String createTestToken(
+        String omittedClaim,
+        String role,
+        Algorithm algorithm
+    ) {
+
+        JWTCreator.Builder builder = JWT.create()
+            .withIssuer("coldstorage");
+
+        if (!"sub".equals(omittedClaim)) {
+
+            builder.withSubject("1");
+        }
+
+        if (!"username".equals(omittedClaim)) {
+
+            builder.withClaim("username", "admin");
+        }
+
+        if (!"role".equals(omittedClaim)) {
+
+            builder.withClaim("role", role);
+        }
+
+        if (!"iat".equals(omittedClaim)) {
+
+            builder.withIssuedAt(CLOCK.instant());
+        }
+
+        if (!"exp".equals(omittedClaim)) {
+
+            builder.withExpiresAt(
+                CLOCK.instant().plus(Duration.ofHours(8))
+            );
+        }
+
+        return builder.sign(algorithm);
+    }
+
+    private void assertUnauthorizedToken(String token) {
+
+        assertAuthError(
+            401,
+            "UNAUTHORIZED",
+            () -> authService.verifyToken(token)
         );
     }
 
