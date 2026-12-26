@@ -337,7 +337,12 @@ public final class ClientHandler implements Runnable {
 
         } catch (SQLException e) {
 
-            LOGGER.error("Database authentication error", e);
+            LOGGER.error(
+                "Database authentication error for sensor {} from {}",
+                sensorId,
+                clientSocket.getRemoteSocketAddress(),
+                e
+            );
 
             sendError(
                 output,
@@ -355,8 +360,9 @@ public final class ClientHandler implements Runnable {
         authenticatedSensorId = sensorId;
 
         LOGGER.info(
-            "Sensor authenticated: {}",
-            sensorId
+            "Sensor authenticated: {} from {}",
+            sensorId,
+            clientSocket.getRemoteSocketAddress()
         );
 
         return MessageResult.SUCCESS;
