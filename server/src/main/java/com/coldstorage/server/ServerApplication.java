@@ -1,3 +1,4 @@
+
 package com.coldstorage.server;
 
 import com.coldstorage.server.config.DatabaseConfig;
@@ -24,19 +25,8 @@ public final class ServerApplication {
                 DatabaseConfig.initialize()
         ) {
 
-            Clock clock = Clock.systemUTC();
-
             SensorRepository sensorRepository =
                 new JdbcSensorRepository(dataSource);
-
-            ReadingRepository readingRepository =
-                new JdbcReadingRepository(dataSource);
-
-            ReadingMessageHandler readingMessageHandler =
-                new ReadingMessageHandler(
-                    readingRepository,
-                    clock
-                );
 
             int tcpPort = Integer.parseInt(
                 System.getenv().getOrDefault("TCP_PORT", "9000")
@@ -44,9 +34,7 @@ public final class ServerApplication {
 
             TcpServer tcpServer = new TcpServer(
                 tcpPort,
-                sensorRepository,
-                readingMessageHandler,
-                clock
+                sensorRepository
             );
 
             tcpServer.start();
